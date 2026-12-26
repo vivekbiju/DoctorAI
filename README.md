@@ -1,15 +1,36 @@
 # DoctorAI
 
-An AI engineering portfolio project for simulated clinical intake and laboratory-document review. DoctorAI is a research prototype using fictional cases only, not a medical device, diagnostic service, or treatment tool. Do not submit real patient information.
+A synthetic-data healthcare workflow research prototype and AI engineering portfolio project. Not a medical device, diagnostic service, or treatment tool.
 
-## Phase 1
+## Phase 1 — foundation
 
-Build a local FastAPI service for fictional intake cases, a clinician-review workflow, tests and a reproducible development setup. Later phases add a React dashboard, PostgreSQL, document extraction, retrieval and bounded LangGraph orchestration.
+The first milestone is a local FastAPI API for predefined fictional cases, with a simulated review workflow and automated tests. No AI inference, database, authentication, or real patient intake is implemented yet. The data store is in-memory and resets on restart. Do not expose this development server publicly.
+
+### Run locally (Windows PowerShell)
+
+Requires Python 3.11+.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+Visit http://127.0.0.1:8000/docs and try POST /v1/cases with {"fixture":"demo-report"}. Then use the returned ID to simulate a review via POST /v1/cases/{case_id}/review.
+
+### Run tests
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+macOS/Linux: use python3 -m venv .venv and .venv/bin/python in the equivalent commands.
 
 ## Safety boundaries
 
-- Synthetic data only; no clinical recommendations or real patient use.
-- Human review is simulated; no autonomous diagnosis, prescribing, triage or discharge.
-- Keep credentials in local environment variables and never commit them.
+- Fictional fixtures only. Do not submit real patient information.
+- No clinical recommendations or autonomous care decisions.
+- A simulated review does not indicate clinical validation.
+- Keep secrets out of Git; no API key is required for this milestone.
 
-Development in progress.
+See [roadmap](docs/roadmap.md) for the next milestones.
