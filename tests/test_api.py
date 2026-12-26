@@ -15,6 +15,13 @@ class TestDoctorAI(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         return response.json()
 
+    def test_dashboard(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Review workspace", response.text)
+        self.assertEqual(self.client.get("/assets/dashboard.js").status_code, 200)
+        self.assertEqual(self.client.get("/assets/styles.css").status_code, 200)
+
     def test_health(self):
         self.assertEqual(self.client.get("/health").json()["clinical_use"], False)
 

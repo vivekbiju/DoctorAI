@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DoctorAI | Review workspace</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workspace</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
+      <nav aria-label="Workspace"><a class="nav-current" href="/" aria-current="page">Review workspace</a><a href="/docs">API documentation <span aria-hidden="true">↗</span></a></nav>
+      <div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div>
+    </aside>
+    <main id="main">
+      <header class="top"><div><h1>Review workspace</h1><p>Manage fictional intake cases and simulated reviews.</p></div><span class="connection" id="connection" role="status">Connecting…</span></header>
+      <div class="notice"><strong>Research demo</strong><span>Only predefined fictional cases are supported. No real patient information.</span></div>
+      <section class="stats" aria-label="Case counts">
+        <article><span>Total cases</span><strong id="total">—</strong><small>In this session</small></article>
+        <article><span>Awaiting review</span><strong id="pending">—</strong><small>Require simulated reviewer action</small></article>
+        <article><span>Completed reviews</span><strong id="completed">—</strong><small>Accepted or rejected</small></article>
+      </section>
+      <section class="new-case" aria-labelledby="new-title">
+        <div><h2 id="new-title">Create a demo case</h2><p>Select a predefined fixture to test the workflow.</p></div>
+        <div class="actions"><button id="intake" class="secondary" type="button">+ Intake example</button><button id="report" class="primary" type="button">+ Report example</button></div>
+      </section>
+      <p id="feedback" class="feedback" role="alert" hidden></p>
+      <div class="workspace">
+        <section class="panel" aria-labelledby="queue-title">
+          <div class="panel-head"><div><h2 id="queue-title">Case queue</h2><p id="queue-count">Loading cases…</p></div><button class="refresh" id="refresh" type="button">Refresh</button></div>
+          <label class="filter-label" for="filter">Filter status</label>
+          <select id="filter"><option value="all">All cases</option><option value="pending_review">Awaiting review</option><option value="reviewed">Accepted</option><option value="rejected">Rejected</option></select>
+          <ul id="queue" class="queue"></ul>
+          <div id="empty" class="empty" hidden><strong>No matching cases</strong><p>Create a fictional example or change the filter.</p></div>
+        </section>
+        <section class="panel detail" aria-labelledby="detail-title">
+          <div class="panel-head"><h2 id="detail-title">Case details</h2></div>
+          <div id="placeholder" class="empty detail-empty"><div class="document-icon" aria-hidden="true">≡</div><strong>Select a case</strong><p>Review the fictional case summary and record a simulated decision.</p></div>
+          <div id="detail" hidden>
+            <span id="detail-status" class="status"></span>
+            <h3 id="detail-name"></h3>
+            <dl><dt>Case ID</dt><dd id="detail-id" class="mono"></dd><dt>Data source</dt><dd>Predefined synthetic fixture</dd><dt>Clinical recommendations</dt><dd>None generated</dd></dl>
+            <h3 class="section-label">Case summary</h3><p id="detail-summary" class="summary"></p>
+            <div id="review-actions"><h3 class="section-label">Simulated review</h3><p class="muted">This decision records a software workflow event only.</p><div class="actions"><button id="reject" type="button" class="secondary">Reject example</button><button id="accept" type="button" class="primary">Accept example</button></div></div>
+            <div id="review-done" class="notice" hidden>Review recorded. No medical decision was made.</div>
+          </div>
+        </section>
+      </div>
+      <footer>DoctorAI · Local prototype · Cases reset when the server restarts.</footer>
+    </main>
+  </div>
+</body>
+</html>

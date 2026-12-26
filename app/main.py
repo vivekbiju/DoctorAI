@@ -1,14 +1,17 @@
 """Local-only synthetic workflow demo. No real patient intake."""
 from enum import StrEnum
+from pathlib import Path
 from threading import Lock
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
 app = FastAPI(
     title="DoctorAI Research Prototype",
-    version="0.1.0",
+    version="0.2.0",
     description="Fictional fixtures only. No medical advice or real clinical use.",
 )
 
@@ -103,3 +106,12 @@ def review_case(case_id: UUID, request: Review):
         updated = case.model_copy(update={"status": status, "review_required": False})
         _cases[case_id] = updated
         return updated
+
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    return FileResponse(WEB_DIR / "index.html")

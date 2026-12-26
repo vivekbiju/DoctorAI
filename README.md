@@ -4,7 +4,7 @@ A synthetic-data healthcare workflow research prototype and AI engineering portf
 
 ## Phase 1 — foundation
 
-The first milestone is a local FastAPI API for predefined fictional cases, with a simulated review workflow and automated tests. No AI inference, database, authentication, or real patient intake is implemented yet. The data store is in-memory and resets on restart. Do not expose this development server publicly.
+The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. No AI inference, database, authentication, or real patient intake is implemented yet. The data store is in-memory and resets on restart. Do not expose this development server publicly.
 
 ### Run locally (Windows PowerShell)
 
@@ -16,7 +16,7 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-Visit http://127.0.0.1:8000/docs and try POST /v1/cases with {"fixture":"demo-report"}. Then use the returned ID to simulate a review via POST /v1/cases/{case_id}/review.
+Open http://127.0.0.1:8000 for the reviewer dashboard, or visit http://127.0.0.1:8000/docs and try POST /v1/cases with {"fixture":"demo-report"}. Then use the returned ID to simulate a review via POST /v1/cases/{case_id}/review.
 
 ### Run tests
 
