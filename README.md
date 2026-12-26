@@ -4,7 +4,7 @@ A synthetic-data healthcare workflow research prototype and AI engineering portf
 
 ## Phase 1 — foundation
 
-The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. No AI inference, database, authentication, or real patient intake is implemented yet. The data store is in-memory and resets on restart. Do not expose this development server publicly.
+The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. Cases and workflow events are saved in a local SQLite database (data/doctorai.db) that survives restarts. No AI inference, authentication, or real patient intake is implemented yet. Do not expose this development server publicly.
 
 ### Run locally (Windows PowerShell)
 
@@ -25,6 +25,16 @@ Open http://127.0.0.1:8000 for the reviewer dashboard, or visit http://127.0.0.1
 ```
 
 macOS/Linux: use python3 -m venv .venv and .venv/bin/python in the equivalent commands.
+
+## Local storage (v0.3.0)
+
+SQLite is included with Python, so no database installation is needed. Tables:
+- `cases`: fictional case ID, fixture, status, summary, creation time.
+- `case_events`: linked append-only workflow event records, timestamp, simulated actor.
+
+Case changes and events are committed together in a transaction. Concurrent attempts to review the same case can only succeed once. The repository protocol keeps a future PostgreSQL adapter separate from the HTTP layer. This is not a tamper-proof clinical audit log or an authenticated system.
+
+The DB file is ignored by Git. Override its location using the DOCTORAI_DB_PATH environment variable, if needed. In-memory cases from earlier versions are not migrated. Tests use isolated temporary databases.
 
 ## Safety boundaries
 

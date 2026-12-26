@@ -19,7 +19,7 @@
       <header class="top"><div><h1>Review workspace</h1><p>Manage fictional intake cases and simulated reviews.</p></div><span class="connection" id="connection" role="status">Connecting…</span></header>
       <div class="notice"><strong>Research demo</strong><span>Only predefined fictional cases are supported. No real patient information.</span></div>
       <section class="stats" aria-label="Case counts">
-        <article><span>Total cases</span><strong id="total">—</strong><small>In this session</small></article>
+        <article><span>Total cases</span><strong id="total">—</strong><small>Saved locally</small></article>
         <article><span>Awaiting review</span><strong id="pending">—</strong><small>Require simulated reviewer action</small></article>
         <article><span>Completed reviews</span><strong id="completed">—</strong><small>Accepted or rejected</small></article>
       </section>
@@ -46,10 +46,11 @@
             <h3 class="section-label">Case summary</h3><p id="detail-summary" class="summary"></p>
             <div id="review-actions"><h3 class="section-label">Simulated review</h3><p class="muted">This decision records a software workflow event only.</p><div class="actions"><button id="reject" type="button" class="secondary">Reject example</button><button id="accept" type="button" class="primary">Accept example</button></div></div>
             <div id="review-done" class="notice" hidden>Review recorded. No medical decision was made.</div>
+            <h3 class="section-label history-heading">Review history</h3><ol id="events" class="event-list"></ol>
           </div>
         </section>
       </div>
-      <footer>DoctorAI · Local prototype · Cases reset when the server restarts.</footer>
+      <footer>DoctorAI · Local prototype · Cases are stored locally in SQLite.</footer>
     </main>
   </div>
 </body>

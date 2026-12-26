@@ -5,4 +5,4 @@
 - Preserve explicit human review, provenance and fail-closed workflow.
 - Keep changes focused, with tests, clear documentation, and reproducible setup.
 - Run python -m unittest discover -s tests -v for backend changes.
-- Phase 1 is local-only and in-memory; implement persistence and authentication before any shared deployment.
+- Phase 1 uses a local SQLite database; implement authentication and production-grade storage before any shared deployment.

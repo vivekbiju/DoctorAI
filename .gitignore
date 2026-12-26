@@ -8,3 +8,7 @@ __pycache__/
 *.db
 uploads/
 artifacts/
+data/
+*.db-journal
+*.db-wal
+*.db-shm

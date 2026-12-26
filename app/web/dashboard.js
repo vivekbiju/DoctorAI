@@ -52,6 +52,16 @@ function render() {
   $("detail-summary").textContent = caseItem.summary;
   $("review-actions").hidden = caseItem.status !== "pending_review";
   $("review-done").hidden = caseItem.status === "pending_review";
+  $("events").replaceChildren();
+  const eventLabels = {created:"Case created", accepted:"Example accepted", rejected:"Example rejected"};
+  (caseItem.events || []).forEach(event => {
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = eventLabels[event.event_type] || "Workflow event";
+    const stamp = document.createElement("small");
+    stamp.textContent = new Date(event.occurred_at).toLocaleString() + " · " + event.actor;
+    item.append(title, stamp); $("events").append(item);
+  });
 }
 async function refresh() {
   const health = await request("/health");
