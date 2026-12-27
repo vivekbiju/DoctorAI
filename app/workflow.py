@@ -6,6 +6,7 @@ No real patient inputs, web retrieval, diagnostic guidance, or treatment.
 from datetime import datetime, timezone
 import json
 import os
+from time import perf_counter
 from typing import Literal, Protocol, TypedDict
 
 import httpx
@@ -21,6 +22,19 @@ class WorkflowError(Exception):
     """A workflow was blocked, timed out or produced invalid output."""
 
 
+class ProviderError(WorkflowError):
+    """Sanitized provider failure; never expose raw upstream responses."""
+
+
+class InferenceTrace(BaseModel):
+    provider: Literal["openai"] = "openai"
+    response_id: str
+    model: str
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    latency_ms: int = Field(ge=0)
+
+
 class Evidence(BaseModel):
     id: str
     title: str
@@ -32,6 +46,7 @@ class Draft(BaseModel):
     fixture: Fixture
     model_mode: Literal["demo", "openai"]
     model_name: str
+    inference: InferenceTrace | None = None
     engine: Literal["python", "langgraph"]
     corpus_version: str = "fictional-v1"
     retrieval_method: str = "keyword-v1"
@@ -51,6 +66,11 @@ class Draft(BaseModel):
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     evidence_ids: list[str]
+
+
+class ProviderResult(BaseModel):
+    selection: Selection
+    trace: InferenceTrace | None = None
 
 
 # Deliberately invented documentation checklist; never clinical guidelines.
@@ -81,15 +101,15 @@ BY_ID = {entry.id: entry for entry in CORPUS}
 class Selector(Protocol):
     mode: Literal["demo", "openai"]
     name: str
-    def select(self, facts: list[str], evidence: list[Evidence]) -> Selection: ...
+    def select(self, facts: list[str], evidence: list[Evidence]) -> ProviderResult: ...
 
 
 class DemoSelector:
     mode: Literal["demo"] = "demo"
     name = "deterministic-selector-v1"
 
-    def select(self, facts: list[str], evidence: list[Evidence]) -> Selection:
-        return Selection(evidence_ids=[entry.id for entry in evidence])
+    def select(self, facts: list[str], evidence: list[Evidence]) -> ProviderResult:
+        return ProviderResult(selection=Selection(evidence_ids=[entry.id for entry in evidence]))
 
 
 class OpenAISelector:
@@ -100,7 +120,7 @@ class OpenAISelector:
         self.name = model
         self.transport = transport
 
-    def select(self, facts: list[str], evidence: list[Evidence]) -> Selection:
+    def select(self, facts: list[str], evidence: list[Evidence]) -> ProviderResult:
         allowed = [entry.id for entry in evidence]
         schema = {
             "type": "object",
@@ -118,20 +138,45 @@ class OpenAISelector:
             "max_completion_tokens": 300,
             "store": False,
         }
+        if self.name.startswith("gpt-6"):
+            payload["reasoning_effort"] = "none"
+        started = perf_counter()
         try:
-            with httpx.Client(timeout=20, transport=self.transport) as client:
+            with httpx.Client(timeout=30, transport=self.transport) as client:
                 response = client.post(
                     "https://api.openai.com/v1/chat/completions",
                     headers={"Authorization": f"Bearer {self.key}"},
                     json=payload,
                 )
                 response.raise_for_status()
-                choice = response.json()["choices"][0]
+                body = response.json()
+                choice = body["choices"][0]
                 if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
-                    raise WorkflowError("Model did not complete the selection.")
-                return Selection.model_validate_json(choice["message"]["content"])
-        except (httpx.HTTPError, ValidationError, KeyError, IndexError, TypeError, ValueError) as exc:
-            raise WorkflowError("Model request failed or returned invalid structured data.") from exc
+                    raise ProviderError("OpenAI did not complete the selection; no draft saved.")
+                selection = Selection.model_validate_json(choice["message"]["content"])
+                usage = body.get("usage") or {}
+                trace = InferenceTrace(
+                    response_id=body["id"], model=body["model"],
+                    input_tokens=usage.get("prompt_tokens"),
+                    output_tokens=usage.get("completion_tokens"),
+                    latency_ms=round((perf_counter() - started) * 1000),
+                )
+                return ProviderResult(selection=selection, trace=trace)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in (401, 403):
+                message = "OpenAI authentication or access denied. Check your local API key and project permissions."
+            elif status == 429:
+                message = "OpenAI rate or quota limit. Check API credits, billing and limits."
+            elif status in (400, 404):
+                message = "OpenAI rejected the request. Check the configured model and its structured-output support."
+            else:
+                message = "OpenAI service request failed. Please retry later."
+            raise ProviderError(message + " No draft saved.") from None
+        except httpx.TimeoutException:
+            raise ProviderError("OpenAI request timed out. No draft saved.") from None
+        except (httpx.HTTPError, ValidationError, KeyError, IndexError, TypeError, ValueError, AttributeError):
+            raise ProviderError("OpenAI request failed or returned invalid structured data. No draft saved.") from None
 
 
 class State(TypedDict, total=False):
@@ -143,6 +188,7 @@ class State(TypedDict, total=False):
     query: list[str]
     evidence: list[Evidence]
     selected: Selection
+    inference: InferenceTrace | None
     safe_evidence: list[Evidence]
     steps: list[str]
 
@@ -202,7 +248,7 @@ class Workflow:
 
     def select(self, state: State) -> State:
         selected = self.selector.select(state["facts"], state["evidence"])
-        return {"selected": selected, "steps": state["steps"] + ["select"]}
+        return {"selected": selected.selection, "inference": selected.trace, "steps": state["steps"] + ["select"]}
 
     def verify(self, state: State) -> State:
         allowed = {entry.id: entry for entry in state["evidence"]}
@@ -225,6 +271,7 @@ class Workflow:
             fixture=fixture,
             model_mode=self.selector.mode,
             model_name=self.selector.name,
+            inference=state.get("inference"),
             engine=self.engine,
             corpus_version="fictional-v2",
             retrieval_method="tfidf-cosine-v1",

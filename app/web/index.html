@@ -65,6 +65,13 @@
               <p class="muted" id="draft-hint">The workflow uses only fictional fixtures and an invented documentation checklist.</p>
               <div id="draft-output" hidden>
                 <span class="status" id="draft-mode"></span>
+                <div id="draft-inference" class="evidence-card" hidden>
+                  <h4>OpenAI inference trace</h4>
+                  <p>Returned model: <strong id="inference-model"></strong></p>
+                  <p id="inference-tokens"></p>
+                  <p>Request latency: <span id="inference-latency"></span></p>
+                  <p class="mono muted" id="inference-id"></p>
+                </div>
                 <h4>Recorded facts</h4><ul id="draft-facts"></ul>
                 <h4>Missing information</h4><ul id="draft-missing"></ul>
                 <h4>Retrieved evidence</h4><p id="draft-retrieval" class="muted"></p><div id="draft-evidence"></div>

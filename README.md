@@ -49,7 +49,33 @@ $env:DOCTORAI_WORKFLOW_ENGINE = "langgraph"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-To use actual OpenAI inference, set DOCTORAI_MODEL_MODE to openai, DOCTORAI_OPENAI_MODEL to a model ID that supports Chat Completions structured outputs, and OPENAI_API_KEY securely in your local environment. OpenAI API usage is separately billed; only fictional fixtures and invented checklist text are sent. The provider can select IDs, never publish arbitrary generated text. Keep the API key out of Git and screenshots. No live inference is performed by the default configuration; the adapter is tested with a mock transport. The optional LangGraph path is tested when the dependency is available. Do not run live mode unless you intend to incur API usage.
+### Live OpenAI integration (v0.8.0)
+
+The default remains offline demo mode. To enable live inference locally, stop the server with Ctrl+C, create an API key at https://platform.openai.com/api-keys, ensure API billing/credits are available, and run the following in the project PowerShell terminal. The secret prompt masks the key and stores it only in the current process environment; never paste it into source code, GitHub, a chat, or screenshots.
+
+```powershell
+$secret = Read-Host "Paste your OpenAI API key" -AsSecureString
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+Remove-Variable secret
+$env:DOCTORAI_MODEL_MODE = "openai"
+$env:DOCTORAI_OPENAI_MODEL = "gpt-6-luna"
+$env:DOCTORAI_WORKFLOW_ENGINE = "langgraph"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+Install `requirements-ai.txt` first if LangGraph is not already installed; alternatively set the workflow engine to `python`. The model ID is configurable and must support Chat Completions structured outputs. API access and model availability depend on the account. API charges are separate from ChatGPT subscriptions.
+
+Open the dashboard, create a **new intake example**, and click **Generate draft**. (Existing saved drafts are returned without a new API call.) The header reports OpenAI configured, not a verified connection; after a successful request, the draft displays the OpenAI provider response ID, returned model, token counts when supplied, and elapsed request time. The independent verifier checks selected IDs before persistence. The OpenAI adapter sends only fictional facts and invented checklist text, requests strict JSON with `store: false`, and cannot publish arbitrary model-generated text. No clinical use is supported. Upstream authentication, quota, timeout, refusal and invalid output errors fail closed without silently switching to demo or saving a new draft.
+
+To revert to offline demo, stop the server and run:
+
+```powershell
+$env:DOCTORAI_MODEL_MODE = "demo"
+Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+Automated tests use HTTP mock transports and do not require an API key or incur charges. A real successful inference requires a local live smoke test with a configured account.
 
 ## Synthetic PDF intelligence (v0.5.0)
 
@@ -80,6 +106,6 @@ Visit /intake and start a fictional interview. The application asks four predefi
 - Fictional fixtures only. Do not submit real patient information.
 - No clinical recommendations or autonomous care decisions.
 - A simulated review does not indicate clinical validation.
-- Keep secrets out of Git; no API key is required for this milestone.
+- Keep secrets out of Git; no API key is required for demo mode.
 
 See [roadmap](docs/roadmap.md) for the next milestones.

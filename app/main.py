@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.models import Case, CreateCase, Review, Status, Fixture
 from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
-from app.workflow import Draft, Workflow, WorkflowError, configured_workflow
+from app.workflow import Draft, Workflow, WorkflowError, ProviderError, configured_workflow
 from app.interview import (Interview, StartInterview, InterviewReply, InterviewUnavailable, InterviewConflict, InvalidChoice, InterviewIncomplete)
 from app.reports import (Report, VerifyObservation, ReportUnavailable, ObservationNotFound,
                          ObservationAlreadyReviewed, ReportNotVerified, ExtractionError, Verification)
@@ -29,7 +29,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.7.0",
+        version="0.8.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -38,8 +38,10 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         return request.app.state.store
 
     @application.get("/health")
-    def health():
-        return {"status": "ok", "mode": "synthetic-only", "clinical_use": False, "storage": "sqlite"}
+    def health(request: Request):
+        active = request.app.state.workflow
+        return {"status": "ok", "mode": "synthetic-only", "clinical_use": False, "storage": "sqlite",
+                "model_mode": active.selector.mode, "model_name": active.selector.name, "workflow_engine": active.engine}
 
     @application.post("/v1/cases", response_model=Case, status_code=201)
     def create_case(payload: CreateCase, request: Request):
@@ -104,6 +106,8 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             raise HTTPException(status_code=409, detail="Extract the fictional report and verify every field before generating its draft.") from None
         except InterviewIncomplete:
             raise HTTPException(status_code=409, detail="Complete the fictional interview before generating its draft.") from None
+        except ProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from None
         except WorkflowError:
             raise HTTPException(status_code=422, detail="Workflow blocked; no draft saved. Check configuration and try again.") from None
 
