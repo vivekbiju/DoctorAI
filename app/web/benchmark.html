@@ -9,23 +9,36 @@
 <nav aria-label="Workspace"><a href="/">Review workspace</a><a href="/intake">Patient simulator</a><a class="nav-current" href="/benchmark" aria-current="page">Model comparison</a><a href="/docs">API documentation ↗</a></nav>
 <div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div></aside>
 <main id="main">
-<header class="top"><div><h1>Model comparison</h1><p>Compare two providers on identical fictional evidence-selection tasks.</p></div><span id="setup-status" class="connection" role="status">Checking setup…</span></header>
-<div class="notice"><strong>Engineering benchmark</strong><span>Measures software behavior, not clinical accuracy. Live API calls may incur charges.</span></div>
+<header class="top"><div><h1>Model comparison</h1><p>Evaluate fictional workflow behavior offline or compare selected live providers.</p></div><span id="setup-status" class="connection" role="status">Checking setup…</span></header>
+<div class="notice"><strong>Engineering evaluation</strong><span>Measures software behavior, not clinical accuracy. Live API calls may incur charges.</span></div>
+<section class="panel bench-panel" aria-labelledby="offline-title">
+<div class="panel-head"><div><h2 id="offline-title">Offline evaluation</h2><p>50 synthetic scenarios · no API key or credits required</p></div><button id="offline-run" class="primary">Run 50 scenarios</button></div>
+<p class="muted">30 valid workflows and 20 controlled rejection tests for missing inputs, invalid JSON and unsupported evidence IDs. These are deterministic and injected tests, not LLM accuracy scores.</p>
+<p id="offline-status" role="status" aria-live="polite" class="muted"></p>
+<div id="offline-results" hidden>
+<div class="panel-head"><div><h2 id="offline-score"></h2><p id="offline-meta"></p></div><button id="offline-export" class="secondary">Export report</button></div>
+<div id="offline-summary" class="bench-providers"></div>
+<details><summary>View all 50 scenario results</summary><div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Scenario</th><th>Category</th><th>Expected</th><th>Actual</th><th>Result</th></tr></thead><tbody id="offline-attempts"></tbody></table></div></details>
+</div>
+</section>
 <section class="panel bench-panel" aria-labelledby="config-title">
-<div class="panel-head"><div><h2 id="config-title">Benchmark setup</h2><p>Two fixed fixtures · identical retrieval and validation · no case changes</p></div></div>
+<div class="panel-head"><div><h2 id="config-title">Benchmark setup</h2><p>Select one or both configured providers; no case changes.</p></div></div>
 <div id="provider-list" class="bench-providers"></div>
+<p id="setup-help" class="muted"></p>
 <form id="benchmark-form" class="bench-control">
-<div><label for="repeats" class="filter-label">Repeats per fixture</label><select id="repeats"><option value="1">1 (4 API calls)</option><option value="2">2 (8 API calls)</option><option value="3">3 (12 API calls)</option></select></div>
+<div><label for="suite" class="filter-label">Dataset</label><select id="suite"><option value="smoke">Quick check (2 fixtures)</option><option value="varied">Varied sample (6 scenarios)</option></select></div>
+<div><label for="repeats" class="filter-label">Repeats per scenario</label><select id="repeats"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
+<p id="call-count" class="muted" aria-live="polite">0 planned live calls</p>
 <label class="bench-consent"><input type="checkbox" id="confirm"> I understand that these live requests may incur API charges.</label>
-<button type="submit" id="run" class="primary" disabled>Run live comparison</button>
-</form><p id="setup-help" class="muted"></p>
+<button type="submit" id="run" class="primary" disabled>Run live benchmark</button>
+</form>
 <p id="run-status" role="status" aria-live="polite" class="muted"></p><p id="error" class="feedback" role="alert" hidden></p>
 </section>
 <section id="results" hidden aria-labelledby="result-title">
 <div class="panel-head bench-result-head"><div><h2 id="result-title">Benchmark results</h2><p id="result-meta"></p></div><button class="secondary" id="export">Export JSON</button></div>
 <div id="summary" class="bench-providers"></div>
-<section class="panel bench-panel"><h2>Attempt details</h2><p class="muted">Time includes local retrieval, provider request and output validation. Schema counts measure JSON shape; gate counts additionally require the correct allowed IDs. Missing telemetry is not counted as zero.</p>
-<div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Provider / returned model</th><th>Fixture / repeat</th><th>Time</th><th>Input / output tokens</th><th>Est. USD</th><th>Schema / gate</th><th>Outcome</th></tr></thead><tbody id="attempts"></tbody></table></div>
+<section class="panel bench-panel"><h2>Attempt details</h2><p class="muted">Time includes local retrieval, provider request and output validation. Schema counts measure JSON shape; gate counts additionally require the correct allowed IDs; match checks expected fixture facts and missing fields for varied cases. Missing telemetry is not counted as zero.</p>
+<div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Provider / returned model</th><th>Scenario / repeat</th><th>Time</th><th>Input / output tokens</th><th>Est. USD</th><th>Schema / gate / match</th><th>Outcome</th></tr></thead><tbody id="attempts"></tbody></table></div>
 <p class="muted">Cost estimate uses uncached standard paid-tier text rates as of 2026-12-27. It excludes free tiers, discounts, taxes and unknown failed-request usage; actual invoices can differ. Gemini output includes reported thinking tokens. Results are not a clinical evaluation.</p></section>
 </section>
 <footer>DoctorAI · Local prototype · Export the benchmark JSON to preserve results.</footer></main></div>

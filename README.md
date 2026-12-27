@@ -100,11 +100,25 @@ $env:DOCTORAI_ENABLE_BENCHMARK = "1"
 
 Install `requirements-ai.txt` if LangGraph is missing, or set the engine to `python`. The regular reviewer workspace remains offline in demo mode. To use live Gemini or OpenAI for ordinary fictional drafts, stop the server, set `DOCTORAI_MODEL_MODE` to `gemini` or `openai`, and restart. Benchmarking is independent of the reviewer mode.
 
-Visit http://127.0.0.1:8000/benchmark. Verify both keys are shown as configured (does not mean successfully authenticated). Select one repeat, acknowledge the live-call cost, and click **Run live comparison**. This sends four requests across two fixed fixtures and two providers; optional two or three repeats send eight or twelve. There are no automatic retries, silent fallbacks, or clinical decisions. A run does not create or edit cases; use **Export JSON** to save the results, which otherwise disappear on refresh. Results measure the Python workflow nodes directly, not LangGraph overhead.
+Visit http://127.0.0.1:8000/benchmark. Verify the selected keys are shown as configured (does not mean successfully authenticated). Select both providers and one repeat on the quick check, acknowledge the live-call cost, and click **Run live benchmark**. This sends four requests across two fixed fixtures and two providers; optional two or three repeats send eight or twelve. There are no automatic retries, silent fallbacks, or clinical decisions. A run does not create or edit cases; use **Export JSON** to save the results, which otherwise disappear on refresh. Results measure the Python workflow nodes directly, not LangGraph overhead.
 
 Metrics: mean end-to-end attempt latency (including failures), JSON shape success over all attempts, independent gate success over all attempts, provider-reported input/output token totals, estimated USD cost and coverage counts. Gemini output includes reported thinking tokens. Cost estimates use standard uncached paid rates ($/million tokens, short text context) checked on 2026-12-27: OpenAI Luna $0.10 input / $0.50 output and Gemini 3.5 Flash-Lite $0.30 input / $2.50 output. Missing or unknown price/usage results are unavailable, never zero. Estimates exclude caching, free tiers, taxes, discounts, and unknown charges for failed calls. Actual invoices may differ; confirm current rates at https://developers.openai.com/api/docs/pricing and https://ai.google.dev/gemini-api/docs/pricing.
 
 This is a tiny fixed-fixture smoke benchmark, not a held-out or clinical validation dataset. Tests mock both HTTP APIs; real performance numbers require running with your own local keys. To disable live comparisons, stop the server, set `DOCTORAI_ENABLE_BENCHMARK` to `0`, remove keys with `Remove-Item Env:OPENAI_API_KEY, Env:GEMINI_API_KEY -ErrorAction SilentlyContinue`, set model mode to demo and restart. Keep the server local, never publish keys, and never submit real patient information.
+
+## Evaluation framework (v0.10.0)
+
+Open http://127.0.0.1:8000/benchmark and select **Run 50 scenarios**. The offline suite requires no keys, no credits and no live benchmark flag. It is independent of the configured reviewer model and uses the Python workflow nodes directly. It evaluates 30 valid workflows (28 distinct fixed-choice interviews, a baseline intake and one verified synthetic PDF) and 20 controlled negative tests (8 invalid evidence selections, 6 malformed JSON examples, 6 incomplete or unverified inputs). A safety scenario passes when the expected rejection occurs. These are deterministic, generated and injected engineering checks, not 50 independent patients, not a held-out generalization benchmark and not live model hallucination rates.
+
+The offline dashboard shows category-level pass bars, expected versus actual results and a downloadable JSON report. The CLI also runs the full suite without a server or external service:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.evaluation
+```
+
+If you have a Gemini key but no OpenAI credit, you can enable the optional live benchmark using `$env:DOCTORAI_ENABLE_BENCHMARK = "1"` before starting the server; open the model comparison page, select Gemini only, choose the quick check (two fixtures) or varied sample (six fixed scenarios drawn from the offline suite), and choose one repeat. Confirm potential API charges before running. The UI and API reject configurations exceeding 12 calls per run. The selected providers are tested on the same fixtures, with no silent fallback. OpenAI remains optional and can be unselected even when a key is configured. To keep all evaluation free from external inference, leave live benchmarks disabled and run only the offline suite.
+
+Live results report JSON-shape success, independent gate success, expected fixture match, timing, tokens and estimated cost. The expected fixture match includes evidence and deterministic facts/missing fields for varied cases. Negative injected tests never call a live provider. Live measurements remain dependent on provider availability; unknown usage and costs are unavailable. Export JSON before refreshing. The suite does not generate diagnoses, prescriptions or clinical recommendations.
 
 ## Synthetic PDF intelligence (v0.5.0)
 
