@@ -18,6 +18,21 @@ py -m venv .venv
 
 Open http://127.0.0.1:8000 for the reviewer dashboard, or visit http://127.0.0.1:8000/docs and try POST /v1/cases with {"fixture":"demo-report"}. Then use the returned ID to simulate a review via POST /v1/cases/{case_id}/review.
 
+### Persistent local settings (recommended on Windows)
+
+Install dependencies once using your existing virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ai.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Only copy the example if you do not already have a private .env. Open the **.env** file in Cursor and enter your own Gemini key, leave OpenAI blank if you do not have API credits, and choose `DOCTORAI_MODEL_MODE=gemini`, `DOCTORAI_WORKFLOW_ENGINE=langgraph` and optionally `DOCTORAI_ENABLE_BENCHMARK=1`. The default example is offline and enables no live calls. Gemini inference and live benchmarking may incur charges.
+
+From then on, double-click **start-doctorai.cmd** in File Explorer, or run `.\start-doctorai.cmd` from the project terminal. The launcher uses your existing virtual environment and loads .env explicitly, replacing stale matching terminal environment variables. It binds to localhost only. Open http://127.0.0.1:8000. Press Ctrl+C in the server window to stop. macOS/Linux can run `.venv/bin/python -m app.local_run` from the project directory.
+
+The file .env is ignored by Git, while .env.example contains blank keys only. API keys in .env are plaintext on your computer, not encrypted. Never share the file, screenshot its contents, commit it, or store it in a public/synced folder. Use a secret manager for a shared or production environment. The ordinary uvicorn command and automated tests do not automatically read .env; the dedicated local launcher does. This intentionally keeps test runs isolated from real keys.
+
 ### Run tests
 
 ```powershell
