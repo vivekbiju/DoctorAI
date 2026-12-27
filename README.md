@@ -4,7 +4,7 @@ A synthetic-data healthcare workflow research prototype and AI engineering portf
 
 ## Phase 1 — foundation
 
-The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. Cases and workflow events are saved in a local SQLite database (data/doctorai.db) that survives restarts. By default the evidence workflow uses a deterministic demo selector (no LLM calls). Optional OpenAI inference and LangGraph execution are configurable. Authentication and real patient intake are not implemented. Do not expose this development server publicly.
+The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. Cases and workflow events are saved in a local SQLite database (data/doctorai.db) that survives restarts. By default the evidence workflow uses a deterministic demo selector (no LLM calls). Optional OpenAI and Google Gemini inference and LangGraph execution are configurable. Authentication and real patient intake are not implemented. Do not expose this development server publicly.
 
 ### Run locally (Windows PowerShell)
 
@@ -76,6 +76,35 @@ Remove-Item Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
 ```
 
 Automated tests use HTTP mock transports and do not require an API key or incur charges. A real successful inference requires a local live smoke test with a configured account.
+
+## Dual-provider comparison (v0.9.0)
+
+Both providers implement the same selector interface and use the same fictional input, JSON shape, TF-IDF retrieval and independent evidence-ID gate. Gemini uses the Gemini Developer API generateContent REST endpoint with an API key in the request header. The default models are configurable: `gpt-6-luna` and `gemini-3.5-flash-lite`. No arbitrary prompts, patient information or medical recommendations are accepted.
+
+Stop the development server. Obtain a local OpenAI key from https://platform.openai.com/api-keys and a Gemini key from https://aistudio.google.com/apikey. Enter the following in PowerShell; keys are masked during entry and retained only in the terminal's environment.
+
+```powershell
+$secret = Read-Host "OpenAI API key" -AsSecureString
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+Remove-Variable secret
+$secret = Read-Host "Gemini API key" -AsSecureString
+$env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+Remove-Variable secret
+$env:DOCTORAI_OPENAI_MODEL = "gpt-6-luna"
+$env:DOCTORAI_GEMINI_MODEL = "gemini-3.5-flash-lite"
+$env:DOCTORAI_MODEL_MODE = "demo"
+$env:DOCTORAI_WORKFLOW_ENGINE = "langgraph"
+$env:DOCTORAI_ENABLE_BENCHMARK = "1"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+Install `requirements-ai.txt` if LangGraph is missing, or set the engine to `python`. The regular reviewer workspace remains offline in demo mode. To use live Gemini or OpenAI for ordinary fictional drafts, stop the server, set `DOCTORAI_MODEL_MODE` to `gemini` or `openai`, and restart. Benchmarking is independent of the reviewer mode.
+
+Visit http://127.0.0.1:8000/benchmark. Verify both keys are shown as configured (does not mean successfully authenticated). Select one repeat, acknowledge the live-call cost, and click **Run live comparison**. This sends four requests across two fixed fixtures and two providers; optional two or three repeats send eight or twelve. There are no automatic retries, silent fallbacks, or clinical decisions. A run does not create or edit cases; use **Export JSON** to save the results, which otherwise disappear on refresh. Results measure the Python workflow nodes directly, not LangGraph overhead.
+
+Metrics: mean end-to-end attempt latency (including failures), JSON shape success over all attempts, independent gate success over all attempts, provider-reported input/output token totals, estimated USD cost and coverage counts. Gemini output includes reported thinking tokens. Cost estimates use standard uncached paid rates ($/million tokens, short text context) checked on 2026-12-27: OpenAI Luna $0.10 input / $0.50 output and Gemini 3.5 Flash-Lite $0.30 input / $2.50 output. Missing or unknown price/usage results are unavailable, never zero. Estimates exclude caching, free tiers, taxes, discounts, and unknown charges for failed calls. Actual invoices may differ; confirm current rates at https://developers.openai.com/api/docs/pricing and https://ai.google.dev/gemini-api/docs/pricing.
+
+This is a tiny fixed-fixture smoke benchmark, not a held-out or clinical validation dataset. Tests mock both HTTP APIs; real performance numbers require running with your own local keys. To disable live comparisons, stop the server, set `DOCTORAI_ENABLE_BENCHMARK` to `0`, remove keys with `Remove-Item Env:OPENAI_API_KEY, Env:GEMINI_API_KEY -ErrorAction SilentlyContinue`, set model mode to demo and restart. Keep the server local, never publish keys, and never submit real patient information.
 
 ## Synthetic PDF intelligence (v0.5.0)
 

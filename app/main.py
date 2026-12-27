@@ -1,5 +1,6 @@
 """Local-only synthetic workflow demo. No real patient intake."""
 import os
+from threading import Lock
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID
@@ -10,7 +11,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.models import Case, CreateCase, Review, Status, Fixture
 from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
-from app.workflow import Draft, Workflow, WorkflowError, ProviderError, configured_workflow
+from app.workflow import Draft, Workflow, WorkflowError, ProviderError, configured_workflow, configured_selectors
+from app.benchmark import BenchmarkRequest, comparison, PRICING_AS_OF
 from app.interview import (Interview, StartInterview, InterviewReply, InterviewUnavailable, InterviewConflict, InvalidChoice, InterviewIncomplete)
 from app.reports import (Report, VerifyObservation, ReportUnavailable, ObservationNotFound,
                          ObservationAlreadyReviewed, ReportNotVerified, ExtractionError, Verification)
@@ -25,11 +27,12 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         path = database_path if database_path is not None else Path(os.environ.get("DOCTORAI_DB_PATH", str(DEFAULT_DB)))
         application.state.store = SQLiteCaseStore(path)
         application.state.workflow = workflow if workflow is not None else configured_workflow()
+        application.state.benchmark_lock = Lock()
         yield
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.8.0",
+        version="0.9.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -42,6 +45,30 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         active = request.app.state.workflow
         return {"status": "ok", "mode": "synthetic-only", "clinical_use": False, "storage": "sqlite",
                 "model_mode": active.selector.mode, "model_name": active.selector.name, "workflow_engine": active.engine}
+
+    @application.get("/v1/benchmark/config")
+    def benchmark_config():
+        selectors = configured_selectors()
+        return {"enabled": os.environ.get("DOCTORAI_ENABLE_BENCHMARK") == "1",
+                "providers": [{"provider": name, "configured": name in selectors,
+                               "model": selectors[name].name if name in selectors else None}
+                              for name in ("openai", "gemini")],
+                "pricing_as_of": PRICING_AS_OF, "max_repeats": 3, "calls_per_repeat": 4}
+
+    @application.post("/v1/benchmark")
+    def run_benchmark(payload: BenchmarkRequest, request: Request):
+        if os.environ.get("DOCTORAI_ENABLE_BENCHMARK") != "1":
+            raise HTTPException(status_code=403, detail="Live benchmarks are disabled. Enable them in the local environment.")
+        selectors = configured_selectors()
+        if not {"openai", "gemini"}.issubset(selectors):
+            raise HTTPException(status_code=409, detail="Configure both API keys in the local environment.")
+        guard = request.app.state.benchmark_lock
+        if not guard.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="A benchmark is already running.")
+        try:
+            return comparison(selectors, payload.repeats)
+        finally:
+            guard.release()
 
     @application.post("/v1/cases", response_model=Case, status_code=201)
     def create_case(payload: CreateCase, request: Request):
@@ -177,6 +204,10 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
     @application.get("/intake", include_in_schema=False)
     def intake_page():
         return FileResponse(WEB_DIR / "intake.html")
+
+    @application.get("/benchmark", include_in_schema=False)
+    def benchmark_page():
+        return FileResponse(WEB_DIR / "benchmark.html")
 
     return application
 

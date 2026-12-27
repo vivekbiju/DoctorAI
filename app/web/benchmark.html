@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DoctorAI | Model comparison</title>
+<link rel="stylesheet" href="/assets/styles.css"><script src="/assets/benchmark.js" defer></script></head>
+<body><a class="skip" href="#main">Skip to comparison</a>
+<div class="shell"><aside class="sidebar">
+<div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
+<nav aria-label="Workspace"><a href="/">Review workspace</a><a href="/intake">Patient simulator</a><a class="nav-current" href="/benchmark" aria-current="page">Model comparison</a><a href="/docs">API documentation ↗</a></nav>
+<div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div></aside>
+<main id="main">
+<header class="top"><div><h1>Model comparison</h1><p>Compare two providers on identical fictional evidence-selection tasks.</p></div><span id="setup-status" class="connection" role="status">Checking setup…</span></header>
+<div class="notice"><strong>Engineering benchmark</strong><span>Measures software behavior, not clinical accuracy. Live API calls may incur charges.</span></div>
+<section class="panel bench-panel" aria-labelledby="config-title">
+<div class="panel-head"><div><h2 id="config-title">Benchmark setup</h2><p>Two fixed fixtures · identical retrieval and validation · no case changes</p></div></div>
+<div id="provider-list" class="bench-providers"></div>
+<form id="benchmark-form" class="bench-control">
+<div><label for="repeats" class="filter-label">Repeats per fixture</label><select id="repeats"><option value="1">1 (4 API calls)</option><option value="2">2 (8 API calls)</option><option value="3">3 (12 API calls)</option></select></div>
+<label class="bench-consent"><input type="checkbox" id="confirm"> I understand that these live requests may incur API charges.</label>
+<button type="submit" id="run" class="primary" disabled>Run live comparison</button>
+</form><p id="setup-help" class="muted"></p>
+<p id="run-status" role="status" aria-live="polite" class="muted"></p><p id="error" class="feedback" role="alert" hidden></p>
+</section>
+<section id="results" hidden aria-labelledby="result-title">
+<div class="panel-head bench-result-head"><div><h2 id="result-title">Benchmark results</h2><p id="result-meta"></p></div><button class="secondary" id="export">Export JSON</button></div>
+<div id="summary" class="bench-providers"></div>
+<section class="panel bench-panel"><h2>Attempt details</h2><p class="muted">Time includes local retrieval, provider request and output validation. Schema counts measure JSON shape; gate counts additionally require the correct allowed IDs. Missing telemetry is not counted as zero.</p>
+<div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Provider / returned model</th><th>Fixture / repeat</th><th>Time</th><th>Input / output tokens</th><th>Est. USD</th><th>Schema / gate</th><th>Outcome</th></tr></thead><tbody id="attempts"></tbody></table></div>
+<p class="muted">Cost estimate uses uncached standard paid-tier text rates as of 2026-12-27. It excludes free tiers, discounts, taxes and unknown failed-request usage; actual invoices can differ. Gemini output includes reported thinking tokens. Results are not a clinical evaluation.</p></section>
+</section>
+<footer>DoctorAI · Local prototype · Export the benchmark JSON to preserve results.</footer></main></div>
+</body></html>

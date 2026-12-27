@@ -143,11 +143,12 @@ function renderDraft(caseItem) {
   $("draft-hint").textContent = draft ? "Saved fictional draft; no medical advice." :
     caseItem.status === "pending_review" ? (ready ? "Generate a draft using fictional data and the invented checklist index." : caseItem.fixture === "demo-report" ? "Extract the report and verify every field first." : "Complete the guided interview first.") : "No draft was generated before this case was reviewed.";
   if (!draft) return;
-  $("draft-mode").textContent = (draft.model_mode === "demo" ? "Deterministic demo" : "OpenAI API · " + draft.model_name) + " · " + draft.engine;
+  $("draft-mode").textContent = (draft.model_mode === "demo" ? "Deterministic demo" : (draft.model_mode === "gemini" ? "Gemini API · " : "OpenAI API · ") + draft.model_name) + " · " + draft.engine;
   $("draft-inference").hidden = !draft.inference;
   if (draft.inference) {
     const t = draft.inference;
     $("inference-model").textContent = t.model;
+    $("inference-provider").textContent = t.provider === "gemini" ? "Gemini" : "OpenAI";
     $("inference-tokens").textContent = (t.input_tokens ?? "unavailable") + " input / " + (t.output_tokens ?? "unavailable") + " output tokens";
     $("inference-latency").textContent = t.latency_ms + " ms";
     $("inference-id").textContent = t.response_id;
@@ -200,7 +201,7 @@ async function refresh() {
   const health = await request("/health");
   if (health.clinical_use !== false) throw new Error("Unexpected service mode. Stop using this demo.");
   cases = await request("/v1/cases");
-  $("connection").textContent = health.model_mode === "openai" ? "Local API online · OpenAI configured" : "Local API online · Demo mode";
+  $("connection").textContent = health.model_mode === "openai" ? "Local API online · OpenAI configured" : health.model_mode === "gemini" ? "Local API online · Gemini configured" : "Local API online · Demo mode";
   $("connection").classList.remove("offline");
   render();
   await loadDetails();

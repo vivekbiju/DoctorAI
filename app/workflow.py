@@ -27,7 +27,7 @@ class ProviderError(WorkflowError):
 
 
 class InferenceTrace(BaseModel):
-    provider: Literal["openai"] = "openai"
+    provider: Literal["openai", "gemini"] = "openai"
     response_id: str
     model: str
     input_tokens: int | None = Field(default=None, ge=0)
@@ -44,7 +44,7 @@ class Evidence(BaseModel):
 
 class Draft(BaseModel):
     fixture: Fixture
-    model_mode: Literal["demo", "openai"]
+    model_mode: Literal["demo", "openai", "gemini"]
     model_name: str
     inference: InferenceTrace | None = None
     engine: Literal["python", "langgraph"]
@@ -64,7 +64,7 @@ class Draft(BaseModel):
 
 
 class Selection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     evidence_ids: list[str]
 
 
@@ -99,7 +99,7 @@ BY_ID = {entry.id: entry for entry in CORPUS}
 
 
 class Selector(Protocol):
-    mode: Literal["demo", "openai"]
+    mode: Literal["demo", "openai", "gemini"]
     name: str
     def select(self, facts: list[str], evidence: list[Evidence]) -> ProviderResult: ...
 
@@ -112,6 +112,22 @@ class DemoSelector:
         return ProviderResult(selection=Selection(evidence_ids=[entry.id for entry in evidence]))
 
 
+SELECTION_INSTRUCTION = "Select relevant documentation checklist IDs for the fictional facts. Return only IDs from the supplied list. Include the review policy. Never provide clinical guidance."
+
+
+def selection_schema(evidence: list[Evidence]) -> dict:
+    return {
+        "type": "object",
+        "properties": {"evidence_ids": {"type": "array", "items": {"type": "string", "enum": [entry.id for entry in evidence]}}},
+        "required": ["evidence_ids"],
+        "additionalProperties": False,
+    }
+
+
+def selection_input(facts: list[str], evidence: list[Evidence]) -> str:
+    return json.dumps({"facts": facts, "evidence": [e.model_dump() for e in evidence]})
+
+
 class OpenAISelector:
     mode: Literal["openai"] = "openai"
 
@@ -121,18 +137,12 @@ class OpenAISelector:
         self.transport = transport
 
     def select(self, facts: list[str], evidence: list[Evidence]) -> ProviderResult:
-        allowed = [entry.id for entry in evidence]
-        schema = {
-            "type": "object",
-            "properties": {"evidence_ids": {"type": "array", "items": {"type": "string", "enum": allowed}}},
-            "required": ["evidence_ids"],
-            "additionalProperties": False,
-        }
+        schema = selection_schema(evidence)
         payload = {
             "model": self.name,
             "messages": [
-                {"role": "system", "content": "Select relevant documentation checklist IDs for the fictional facts. Return only IDs from the supplied list. Include the review policy. Never provide clinical guidance."},
-                {"role": "user", "content": json.dumps({"facts": facts, "evidence": [e.model_dump() for e in evidence]})},
+                {"role": "system", "content": SELECTION_INSTRUCTION},
+                {"role": "user", "content": selection_input(facts, evidence)},
             ],
             "response_format": {"type": "json_schema", "json_schema": {"name": "evidence_selection", "strict": True, "schema": schema}},
             "max_completion_tokens": 300,
@@ -177,6 +187,80 @@ class OpenAISelector:
             raise ProviderError("OpenAI request timed out. No draft saved.") from None
         except (httpx.HTTPError, ValidationError, KeyError, IndexError, TypeError, ValueError, AttributeError):
             raise ProviderError("OpenAI request failed or returned invalid structured data. No draft saved.") from None
+
+
+class GeminiSelector:
+    mode: Literal["gemini"] = "gemini"
+
+    def __init__(self, key: str, model: str, transport: httpx.BaseTransport | None = None):
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+            raise RuntimeError("Invalid Gemini model ID.")
+        self.key = key
+        self.name = model
+        self.transport = transport
+
+    def select(self, facts: list[str], evidence: list[Evidence]) -> ProviderResult:
+        config = {
+            "responseMimeType": "application/json",
+            "responseJsonSchema": selection_schema(evidence),
+            "maxOutputTokens": 512,
+            "candidateCount": 1,
+        }
+        if self.name.startswith("gemini-3") and "flash-lite" in self.name:
+            config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+        payload = {
+            "systemInstruction": {"parts": [{"text": SELECTION_INSTRUCTION}]},
+            "contents": [{"role": "user", "parts": [{"text": selection_input(facts, evidence)}]}],
+            "generationConfig": config,
+        }
+        started = perf_counter()
+        try:
+            with httpx.Client(timeout=30, transport=self.transport) as client:
+                response = client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{self.name}:generateContent",
+                    headers={"x-goog-api-key": self.key}, json=payload,
+                )
+                response.raise_for_status()
+                body = response.json()
+                candidate = body["candidates"][0]
+                if candidate.get("finishReason") != "STOP" or body.get("promptFeedback", {}).get("blockReason"):
+                    raise ProviderError("Gemini did not complete the selection; no draft saved.")
+                content = "".join(p["text"] for p in candidate["content"]["parts"] if not p.get("thought"))
+                selection = Selection.model_validate_json(content)
+                usage = body.get("usageMetadata") or {}
+                visible = usage.get("candidatesTokenCount")
+                output = visible + usage.get("thoughtsTokenCount", 0) if visible is not None else None
+                trace = InferenceTrace(
+                    provider="gemini", response_id=body["responseId"], model=body["modelVersion"],
+                    input_tokens=usage.get("promptTokenCount"), output_tokens=output,
+                    latency_ms=round((perf_counter() - started) * 1000),
+                )
+                return ProviderResult(selection=selection, trace=trace)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in (401, 403):
+                message = "Gemini authentication or access denied. Check the local API key and project permissions."
+            elif status == 429:
+                message = "Gemini rate or quota limit. Check API billing and limits."
+            elif status in (400, 404):
+                message = "Gemini rejected the request. Check the configured model, API key and structured-output support."
+            else:
+                message = "Gemini service request failed. Please retry later."
+            raise ProviderError(message + " No draft saved.") from None
+        except httpx.TimeoutException:
+            raise ProviderError("Gemini request timed out. No draft saved.") from None
+        except (httpx.HTTPError, ValidationError, KeyError, IndexError, TypeError, ValueError, AttributeError):
+            raise ProviderError("Gemini request failed or returned invalid structured data. No draft saved.") from None
+
+
+def configured_selectors() -> dict[str, Selector]:
+    selectors: dict[str, Selector] = {"demo": DemoSelector()}
+    if os.environ.get("OPENAI_API_KEY"):
+        selectors["openai"] = OpenAISelector(os.environ["OPENAI_API_KEY"], os.environ.get("DOCTORAI_OPENAI_MODEL") or "gpt-6-luna")
+    if os.environ.get("GEMINI_API_KEY"):
+        selectors["gemini"] = GeminiSelector(os.environ["GEMINI_API_KEY"], os.environ.get("DOCTORAI_GEMINI_MODEL") or "gemini-3.5-flash-lite")
+    return selectors
 
 
 class State(TypedDict, total=False):
@@ -292,11 +376,7 @@ def configured_workflow() -> Workflow:
     engine = os.environ.get("DOCTORAI_WORKFLOW_ENGINE", "python")
     if engine not in ("python", "langgraph"):
         raise RuntimeError("Invalid workflow engine.")
-    if mode == "demo":
-        return Workflow(DemoSelector(), engine)
-    if mode == "openai":
-        key, model = os.environ.get("OPENAI_API_KEY"), os.environ.get("DOCTORAI_OPENAI_MODEL")
-        if not key or not model:
-            raise RuntimeError("OpenAI mode requires OPENAI_API_KEY and DOCTORAI_OPENAI_MODEL.")
-        return Workflow(OpenAISelector(key, model), engine)
-    raise RuntimeError("Invalid model mode.")
+    selectors = configured_selectors()
+    if mode not in selectors:
+        raise RuntimeError("Invalid model mode or missing provider API key.")
+    return Workflow(selectors[mode], engine)
