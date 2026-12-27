@@ -1,0 +1,6 @@
+# Optional, local-only overlay. Never add secrets to this tracked file.
+# docker compose -f compose.yaml -f compose.live.yaml up --build -d
+services:
+  doctorai:
+    env_file:
+      - .env

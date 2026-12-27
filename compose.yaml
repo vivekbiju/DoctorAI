@@ -1,0 +1,22 @@
+services:
+  doctorai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: doctorai:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DOCTORAI_DB_PATH: /app/data/doctorai.db
+    volumes:
+      - doctorai_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+volumes:
+  doctorai_data:

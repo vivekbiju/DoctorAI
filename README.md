@@ -41,6 +41,48 @@ The file .env is ignored by Git, while .env.example contains blank keys only. AP
 
 macOS/Linux: use python3 -m venv .venv and .venv/bin/python in the equivalent commands.
 
+## Docker and continuous integration (v0.11.0)
+
+The Windows launcher still works; Docker is an alternative. The image installs the Python and LangGraph dependencies, runs as a non-root user, includes a health check, and defaults to deterministic offline mode (no credentials or live benchmarking). The Compose service exposes port 8000 on localhost only, uses a read-only root filesystem and a writable named volume for SQLite.
+
+### Run the container on Windows
+
+Install and start [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) if needed, with Linux containers enabled. Stop the native DoctorAI server first (Ctrl+C or stop its launcher) so port 8000 is free.
+
+```powershell
+docker compose up --build -d --wait
+docker compose ps
+```
+
+Open http://127.0.0.1:8000. The default container should report demo mode and LangGraph. Open http://127.0.0.1:8000/benchmark and run the offline 50-scenario evaluation without credentials. To view logs, run `docker compose logs -f doctorai` (Ctrl+C exits log viewing without stopping the container).
+
+To stop the container without removing its data:
+
+```powershell
+docker compose down
+```
+
+Start it again with `docker compose up -d --wait`. The named volume persists cases/drafts across container recreation. Docker's volume is deliberately separate from your existing native `data/doctorai.db` file; no native case is deleted or migrated. Do not use `docker compose down -v` on your local project unless you intend to delete its container data.
+
+### Optional local live mode
+
+After configuring a private .env, explicitly opt in to the live overlay (the normal Compose file never passes through API keys):
+
+```powershell
+docker compose down
+docker compose -f compose.yaml -f compose.live.yaml up --build -d --wait
+```
+
+The overlay loads your local .env at container runtime, so Gemini and/or OpenAI can make requests according to your settings. Live requests may incur API charges. Never commit .env or share container inspection output; local container environment variables can be viewed by someone with Docker access. The .dockerignore allowlist excludes keys, data and local virtual environments from the build context. Use a proper secret manager for future shared deployment.
+
+To switch back to offline mode, run `docker compose -f compose.yaml -f compose.live.yaml down`, then `docker compose up -d --wait`.
+
+### GitHub Actions CI
+
+The `.github/workflows/ci.yml` workflow triggers on pushes to main, pull requests, and manual runs. It installs Python 3.12 dependencies, verifies LangGraph is available, runs the automated unit/API tests, all 50 offline evaluation scenarios and JavaScript syntax checks. A separate job builds and starts the Docker image, checks health, non-root execution, disabled live providers, and a fictional draft; it removes/recreates the container and verifies SQLite persisted the exact draft. The CI job uses an isolated named volume, removes it when finished, and never uses API keys or publishes an image. View the results on the GitHub Actions tab. This is continuous integration and build verification, not an automated cloud deployment.
+
+This remains a local research-only prototype. Authentication, production-grade security and clinical validation are not implemented; do not expose it publicly.
+
 ## Local storage (v0.3.0)
 
 SQLite is included with Python, so no database installation is needed. Tables:
