@@ -32,7 +32,7 @@ SQLite is included with Python, so no database installation is needed. Tables:
 - `cases`: fictional case ID, fixture, status, summary, creation time.
 - `case_events`: linked append-only workflow event records, timestamp, simulated actor.
 
-Drafts are saved in the `case_drafts` table (schema version 2). Case changes and events are committed together in a transaction. Concurrent attempts to review the same case can only succeed once. The repository protocol keeps a future PostgreSQL adapter separate from the HTTP layer. This is not a tamper-proof clinical audit log or an authenticated system.
+Drafts are saved in the `case_drafts` table (schema version 3). Case changes and events are committed together in a transaction. Concurrent attempts to review the same case can only succeed once. The repository protocol keeps a future PostgreSQL adapter separate from the HTTP layer. This is not a tamper-proof clinical audit log or an authenticated system.
 
 The DB file is ignored by Git. Override its location using the DOCTORAI_DB_PATH environment variable, if needed. In-memory cases from earlier versions are not migrated. Tests use isolated temporary databases.
 
@@ -50,6 +50,14 @@ $env:DOCTORAI_WORKFLOW_ENGINE = "langgraph"
 ```
 
 To use actual OpenAI inference, set DOCTORAI_MODEL_MODE to openai, DOCTORAI_OPENAI_MODEL to a model ID that supports Chat Completions structured outputs, and OPENAI_API_KEY securely in your local environment. OpenAI API usage is separately billed; only fictional fixtures and invented checklist text are sent. The provider can select IDs, never publish arbitrary generated text. Keep the API key out of Git and screenshots. No live inference is performed by the default configuration; the adapter is tested with a mock transport. The optional LangGraph path is tested when the dependency is available. Do not run live mode unless you intend to incur API usage.
+
+## Synthetic PDF intelligence (v0.5.0)
+
+Create a new report case, select **Extract synthetic PDF**, open the original source PDF, then compare and verify each extracted field. PyMuPDF reads the actual PDF text layer. The structured output preserves the exact printed value, unit, reference-range string, page number, bounding box, source text and SHA-256 hash. PDF bytes and extraction results are persisted in SQLite. The reviewer can verify or reject individual fields. A report with extracted fields cannot be accepted while any field remains unverified or rejected.
+
+The PDF uses invented analyte names, values and units. No external or real patient uploads, OCR, abnormality flagging, diagnosis, or clinical advice are supported. The evidence draft is separate from the extracted document; it does not reason over lab values.
+
+After updating, run `python -m pip install -r requirements.txt` using your project virtual environment to install PyMuPDF.
 
 ## Safety boundaries
 

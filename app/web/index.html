@@ -44,6 +44,16 @@
             <h3 id="detail-name"></h3>
             <dl><dt>Case ID</dt><dd id="detail-id" class="mono"></dd><dt>Data source</dt><dd>Predefined synthetic fixture</dd><dt>Clinical recommendations</dt><dd>None generated</dd></dl>
             <h3 class="section-label">Case summary</h3><p id="detail-summary" class="summary"></p>
+            <section id="report-section" class="draft-section" aria-labelledby="report-title" hidden>
+              <div class="panel-head"><h3 id="report-title" class="section-label">Laboratory document review</h3><button id="extract-report" class="primary" type="button">Extract synthetic PDF</button></div>
+              <p class="muted" id="report-hint">Generate and extract a fictional PDF. Real patient uploads are disabled.</p>
+              <div id="report-output" hidden>
+                <a id="source-pdf" class="pdf-link" target="_blank" rel="noopener">Open original synthetic PDF ↗</a>
+                <p id="report-provenance" class="mono muted"></p>
+                <h4>Extracted observations</h4><div id="observations"></div>
+                <p class="muted" id="verification-summary"></p>
+              </div>
+            </section>
             <section class="draft-section" aria-labelledby="draft-title">
               <div class="panel-head"><h3 id="draft-title" class="section-label">Evidence-linked draft</h3><button id="generate-draft" class="secondary" type="button">Generate draft</button></div>
               <p class="muted" id="draft-hint">The workflow uses only fictional fixtures and an invented documentation checklist.</p>

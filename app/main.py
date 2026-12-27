@@ -5,12 +5,14 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.models import Case, CreateCase, Review, Status
 from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
 from app.workflow import Draft, Workflow, WorkflowError, configured_workflow
+from app.reports import (Report, VerifyObservation, ReportUnavailable, ObservationNotFound,
+                         ObservationAlreadyReviewed, ReportNotVerified, ExtractionError)
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "doctorai.db"
@@ -26,7 +28,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.4.0",
+        version="0.5.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -61,6 +63,8 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             raise HTTPException(status_code=404, detail="Unknown case") from None
         except CaseAlreadyReviewed:
             raise HTTPException(status_code=409, detail="Case already reviewed") from None
+        except ReportNotVerified:
+            raise HTTPException(status_code=409, detail="Verify all extracted observations before accepting this report case.") from None
 
     @application.get("/v1/cases/{case_id}/draft", response_model=Draft | None)
     def get_draft(case_id: UUID, request: Request):
@@ -87,6 +91,41 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             raise HTTPException(status_code=409, detail="Case already reviewed") from None
         except WorkflowError:
             raise HTTPException(status_code=422, detail="Workflow blocked; no draft saved. Check configuration and try again.") from None
+
+    @application.get("/v1/cases/{case_id}/report", response_model=Report | None)
+    def get_report(case_id: UUID, request: Request):
+        try:
+            return store(request).get_report(case_id)
+        except (CaseNotFound, ReportUnavailable):
+            raise HTTPException(status_code=404, detail="Report case not found") from None
+
+    @application.post("/v1/cases/{case_id}/report", response_model=Report)
+    def extract_report(case_id: UUID, request: Request):
+        try:
+            return store(request).create_report(case_id)
+        except (CaseNotFound, ReportUnavailable):
+            raise HTTPException(status_code=404, detail="Report case not found") from None
+        except CaseAlreadyReviewed:
+            raise HTTPException(status_code=409, detail="Case already reviewed") from None
+        except ExtractionError:
+            raise HTTPException(status_code=422, detail="Fixture extraction blocked; no report saved") from None
+
+    @application.get("/v1/cases/{case_id}/report/pdf")
+    def source_pdf(case_id: UUID, request: Request):
+        try:
+            pdf = store(request).get_report_pdf(case_id)
+            return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": "inline; filename=synthetic-report.pdf", "X-Content-Type-Options": "nosniff"})
+        except (CaseNotFound, ReportUnavailable):
+            raise HTTPException(status_code=404, detail="Source report not found") from None
+
+    @application.post("/v1/cases/{case_id}/report/observations/{observation_id}/verify", response_model=Report)
+    def verify_observation(case_id: UUID, observation_id: str, payload: VerifyObservation, request: Request):
+        try:
+            return store(request).verify_observation(case_id, observation_id, payload.decision)
+        except (CaseNotFound, ReportUnavailable, ObservationNotFound):
+            raise HTTPException(status_code=404, detail="Observation not found") from None
+        except (CaseAlreadyReviewed, ObservationAlreadyReviewed):
+            raise HTTPException(status_code=409, detail="Case or observation already reviewed") from None
 
     application.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
 

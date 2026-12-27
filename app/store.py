@@ -12,6 +12,8 @@ from uuid import UUID, uuid4
 
 from app.models import AuditEvent, Case, Decision, EventType, FIXTURES, Fixture, Status
 from app.workflow import Draft
+from app.reports import (Report, Verification, ReportUnavailable, ObservationNotFound,
+                         ObservationAlreadyReviewed, ReportNotVerified, generate_fixture, extract_report)
 
 
 class CaseNotFound(Exception):
@@ -29,6 +31,10 @@ class CaseStore(Protocol):
     def review(self, case_id: UUID, decision: Decision) -> Case: ...
     def get_draft(self, case_id: UUID) -> Draft | None: ...
     def save_draft(self, case_id: UUID, draft: Draft) -> Draft: ...
+    def get_report(self, case_id: UUID) -> Report | None: ...
+    def create_report(self, case_id: UUID) -> Report: ...
+    def get_report_pdf(self, case_id: UUID) -> bytes: ...
+    def verify_observation(self, case_id: UUID, observation_id: str, decision: str) -> Report: ...
 
 
 def now() -> str:
@@ -41,7 +47,7 @@ class SQLiteCaseStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._write() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version > 2:
+            if version > 3:
                 raise RuntimeError("Database schema is newer than this application.")
             if version == 0:
                 conn.execute("""
@@ -74,6 +80,15 @@ class SQLiteCaseStore:
                     )
                 """)
                 conn.execute("PRAGMA user_version = 2")
+            if version < 3:
+                conn.execute("""
+                    CREATE TABLE case_reports (
+                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
+                        source_pdf BLOB NOT NULL,
+                        report_json TEXT NOT NULL
+                    )
+                """)
+                conn.execute("PRAGMA user_version = 3")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
@@ -152,6 +167,12 @@ class SQLiteCaseStore:
             case = self._get(conn, case_id)
             if case.status != Status.PENDING:
                 raise CaseAlreadyReviewed
+            if decision == Decision.ACCEPT:
+                row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
+                if row is not None:
+                    report = Report.model_validate_json(row["report_json"])
+                    if any(item.verification != Verification.VERIFIED for item in report.observations):
+                        raise ReportNotVerified
             status = Status.REVIEWED if decision == Decision.ACCEPT else Status.REJECTED
             event = EventType.ACCEPTED if decision == Decision.ACCEPT else EventType.REJECTED
             conn.execute("UPDATE cases SET status=? WHERE id=?", (status.value, str(case_id)))
@@ -177,3 +198,54 @@ class SQLiteCaseStore:
             )
             row = conn.execute("SELECT draft_json FROM case_drafts WHERE case_id=?", (str(case_id),)).fetchone()
             return Draft.model_validate_json(row["draft_json"])
+
+    def get_report(self, case_id: UUID) -> Report | None:
+        with self._read() as conn:
+            case = self._get(conn, case_id)
+            if case.fixture != Fixture.REPORT:
+                raise ReportUnavailable
+            row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
+            return Report.model_validate_json(row["report_json"]) if row else None
+
+    def create_report(self, case_id: UUID) -> Report:
+        with self._write() as conn:
+            case = self._get(conn, case_id)
+            if case.fixture != Fixture.REPORT:
+                raise ReportUnavailable
+            row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
+            if row:
+                return Report.model_validate_json(row["report_json"])
+            if case.status != Status.PENDING:
+                raise CaseAlreadyReviewed
+            pdf = generate_fixture()
+            report = extract_report(pdf)
+            conn.execute("INSERT INTO case_reports(case_id,source_pdf,report_json) VALUES (?,?,?)",
+                         (str(case_id), pdf, report.model_dump_json()))
+            return report
+
+    def get_report_pdf(self, case_id: UUID) -> bytes:
+        with self._read() as conn:
+            self._get(conn, case_id)
+            row = conn.execute("SELECT source_pdf FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
+            if row is None:
+                raise ReportUnavailable
+            return row["source_pdf"]
+
+    def verify_observation(self, case_id: UUID, observation_id: str, decision: str) -> Report:
+        with self._write() as conn:
+            case = self._get(conn, case_id)
+            if case.status != Status.PENDING:
+                raise CaseAlreadyReviewed
+            row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
+            if row is None:
+                raise ReportUnavailable
+            report = Report.model_validate_json(row["report_json"])
+            item = next((item for item in report.observations if item.id == observation_id), None)
+            if item is None:
+                raise ObservationNotFound
+            if item.verification != Verification.PENDING:
+                raise ObservationAlreadyReviewed
+            item.verification = Verification.VERIFIED if decision == "verify" else Verification.REJECTED
+            item.verified_at = datetime.now(timezone.utc)
+            conn.execute("UPDATE case_reports SET report_json=? WHERE case_id=?", (report.model_dump_json(), str(case_id)))
+            return report

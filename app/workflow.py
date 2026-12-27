@@ -57,8 +57,8 @@ RECORDS = {
         "query": ["intake", "review"],
     },
     Fixture.REPORT: {
-        "facts": ["Example laboratory document is marked fictional.", "No measured values have been extracted."],
-        "missing": ["Source report", "Specimen date", "Original reference ranges"],
+        "facts": ["Example laboratory document is marked fictional.", "This draft uses the predefined case fixture, not the extracted PDF."],
+        "missing": ["Specimen date", "Report verification status (see separate document review)"],
         "query": ["laboratory", "review"],
     },
 }
