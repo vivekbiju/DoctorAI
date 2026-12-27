@@ -85,9 +85,27 @@ class TestDraftAPI(unittest.TestCase):
         self.client.post(f"/v1/cases/{case['id']}/review",json={"decision":"accept"})
         self.assertEqual(self.client.post(f"/v1/cases/{case['id']}/draft").status_code,409)
 
+    def test_report_draft_requires_all_verified_and_preserves_provenance(self):
+        case = self.client.post("/v1/cases",json={"fixture":"demo-report"}).json()
+        path = f"/v1/cases/{case['id']}"
+        self.assertEqual(self.client.post(path+"/draft").status_code,409)
+        report = self.client.post(path+"/report").json()
+        self.assertEqual(self.client.post(path+"/draft").status_code,409)
+        for item in report["observations"]:
+            verified = self.client.post(path+"/report/observations/"+item["id"]+"/verify",json={"decision":"verify"}).json()
+        response = self.client.post(path+"/draft")
+        self.assertEqual(response.status_code,200)
+        draft = response.json()
+        self.assertEqual(draft["report_sha256"],report["sha256"])
+        self.assertEqual(draft["verified_observations"],verified["observations"])
+        self.assertEqual(draft["retrieval_method"],"tfidf-cosine-v1")
+        self.assertEqual(draft["evidence"][0]["id"],"DOC-02")
+        self.assertGreater(draft["evidence"][0]["score"],0)
+        self.assertIn(verified["observations"][0]["source_text"]," ".join(draft["facts"]))
+
     def test_unsafe_output_is_not_persisted(self):
         with TestClient(create_app(self.path, Workflow(BadSelector()))) as client:
-            case = client.post("/v1/cases",json={"fixture":"demo-report"}).json()
+            case = client.post("/v1/cases",json={"fixture":"demo-intake"}).json()
             path = f"/v1/cases/{case['id']}/draft"
             self.assertEqual(client.post(path).status_code,422)
             self.assertIsNone(client.get(path).json())

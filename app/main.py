@@ -8,11 +8,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.models import Case, CreateCase, Review, Status
+from app.models import Case, CreateCase, Review, Status, Fixture
 from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
 from app.workflow import Draft, Workflow, WorkflowError, configured_workflow
 from app.reports import (Report, VerifyObservation, ReportUnavailable, ObservationNotFound,
-                         ObservationAlreadyReviewed, ReportNotVerified, ExtractionError)
+                         ObservationAlreadyReviewed, ReportNotVerified, ExtractionError, Verification)
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "doctorai.db"
@@ -28,7 +28,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.5.0",
+        version="0.6.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -83,12 +83,19 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
                 return existing
             if case.status != Status.PENDING:
                 raise CaseAlreadyReviewed
-            draft = request.app.state.workflow.run(case.fixture)
+            report = None
+            if case.fixture == Fixture.REPORT:
+                report = repository.get_report(case_id)
+                if report is None or not report.observations or any(item.verification != Verification.VERIFIED for item in report.observations):
+                    raise ReportNotVerified
+            draft = request.app.state.workflow.run(case.fixture, report)
             return repository.save_draft(case_id, draft)
         except CaseNotFound:
             raise HTTPException(status_code=404, detail="Unknown case") from None
         except CaseAlreadyReviewed:
             raise HTTPException(status_code=409, detail="Case already reviewed") from None
+        except ReportNotVerified:
+            raise HTTPException(status_code=409, detail="Extract the fictional report and verify every field before generating its draft.") from None
         except WorkflowError:
             raise HTTPException(status_code=422, detail="Workflow blocked; no draft saved. Check configuration and try again.") from None
 

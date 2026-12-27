@@ -119,21 +119,37 @@ function renderReport(caseItem) {
 function renderDraft(caseItem) {
   const draft = drafts.get(caseItem.id);
   $("draft-output").hidden = !draft;
-  $("generate-draft").hidden = Boolean(draft) || caseItem.status !== "pending_review";
+  const report = reports.get(caseItem.id);
+  const ready = caseItem.fixture !== "demo-report" || Boolean(report?.observations.length && report.observations.every(item => item.verification === "verified"));
+  $("generate-draft").hidden = Boolean(draft) || caseItem.status !== "pending_review" || !ready;
   $("draft-hint").textContent = draft ? "Saved fictional draft; no medical advice." :
-    caseItem.status === "pending_review" ? "Generate a draft using a predefined fictional fixture and invented documentation checklist." : "No draft was generated before this case was reviewed.";
+    caseItem.status === "pending_review" ? (ready ? "Generate a draft using fictional data and the invented checklist index." : "Extract the report and verify every field first.") : "No draft was generated before this case was reviewed.";
   if (!draft) return;
   $("draft-mode").textContent = (draft.model_mode === "demo" ? "Deterministic demo" : "OpenAI model") + " · " + draft.engine;
   for (const [id, entries] of [["draft-facts", draft.facts], ["draft-missing", draft.missing_fields]]) {
     $(id).replaceChildren();
     entries.forEach(text => { const item = document.createElement("li"); item.textContent = text; $(id).append(item); });
   }
+  $("draft-retrieval").textContent = draft.retrieval_method === "tfidf-cosine-v1"
+    ? "TF-IDF cosine retrieval · " + draft.corpus_version + " · mandatory review policy added separately"
+    : "Earlier keyword retrieval draft";
+  $("draft-document-link").hidden = !draft.report_sha256;
+  if (draft.report_sha256) {
+    $("draft-document-provenance").textContent = "Source SHA-256 " + draft.report_sha256;
+    $("draft-observations").replaceChildren();
+    (draft.verified_observations || []).forEach(item => {
+      const row = document.createElement("li"); row.textContent = "Page " + item.source_page + " · " + item.source_text;
+      $("draft-observations").append(row);
+    });
+  } else if (caseItem.fixture === "demo-report") {
+    $("draft-hint").textContent = "Saved earlier fixture-only draft. Create a new verified report case to generate a document-linked draft.";
+  }
   $("draft-evidence").replaceChildren();
   draft.evidence.forEach(source => {
     const card = document.createElement("article");
     card.className = "evidence-card";
     const heading = document.createElement("strong");
-    heading.textContent = source.id + " · " + source.title;
+    heading.textContent = source.id + " · " + source.title + (source.score == null ? " · Policy / unscored" : " · Similarity " + source.score.toFixed(3));
     const body = document.createElement("p"); body.textContent = source.text;
     card.append(heading, body); $("draft-evidence").append(card);
   });

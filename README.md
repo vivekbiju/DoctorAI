@@ -38,7 +38,7 @@ The DB file is ignored by Git. Override its location using the DOCTORAI_DB_PATH 
 
 ## Evidence workflow (v0.4.0)
 
-Select a fictional case and choose **Generate draft**. The workflow captures predefined facts, retrieves an invented documentation checklist by keywords, selects evidence IDs, then checks the selection against an independent allowlist. The output is saved in SQLite; it contains facts, missing fields, evidence provenance, execution steps and model mode. No clinical instructions are generated. This is a small retrieval-augmented workflow prototype, not a vector-search or medical knowledge system.
+Select a fictional case and choose **Generate draft**. The workflow captures predefined facts, retrieves an invented documentation checklist by keywords, selects evidence IDs, then checks the selection against an independent allowlist. The output is saved in SQLite; it contains facts, missing fields, evidence provenance, execution steps and model mode. No clinical instructions are generated. The v0.6.0 workflow uses a small TF-IDF lexical vector index and cosine similarity; it is not a neural embedding or medical knowledge system.
 
 No API key is required for demo mode. To optionally enable LangGraph locally:
 
@@ -55,9 +55,21 @@ To use actual OpenAI inference, set DOCTORAI_MODEL_MODE to openai, DOCTORAI_OPEN
 
 Create a new report case, select **Extract synthetic PDF**, open the original source PDF, then compare and verify each extracted field. PyMuPDF reads the actual PDF text layer. The structured output preserves the exact printed value, unit, reference-range string, page number, bounding box, source text and SHA-256 hash. PDF bytes and extraction results are persisted in SQLite. The reviewer can verify or reject individual fields. A report with extracted fields cannot be accepted while any field remains unverified or rejected.
 
-The PDF uses invented analyte names, values and units. No external or real patient uploads, OCR, abnormality flagging, diagnosis, or clinical advice are supported. The evidence draft is separate from the extracted document; it does not reason over lab values.
+The PDF uses invented analyte names, values and units. No external or real patient uploads, OCR, abnormality flagging, diagnosis, or clinical advice are supported. New v0.6.0 report drafts require all fields to be verified and preserve the source hash, page provenance and exact extracted strings. No clinical interpretation occurs. Earlier saved drafts are not rewritten.
 
 After updating, run `python -m pip install -r requirements.txt` using your project virtual environment to install PyMuPDF.
+
+## Vector retrieval (v0.6.0)
+
+A transparent sparse TF-IDF vector index ranks six invented workflow checklist documents by cosine similarity. The highest-scoring relevant checklist is selected, and the mandatory review policy is added separately. The draft records the retrieval method, corpus version, similarity score and verified source observations. The independent verifier still checks the evidence IDs. No neural embedding service or external vector database is needed yet.
+
+Run the small retrieval smoke evaluation:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.evaluate_retrieval
+```
+
+This is a tiny fictional, hand-written retrieval benchmark and does not measure clinical performance or generalization.
 
 ## Safety boundaries
 

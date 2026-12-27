@@ -192,6 +192,14 @@ class SQLiteCaseStore:
                 raise CaseAlreadyReviewed
             if draft.fixture != case.fixture:
                 raise ValueError("Draft fixture does not match case.")
+            if case.fixture == Fixture.REPORT:
+                row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
+                if row is None:
+                    raise ReportNotVerified
+                report = Report.model_validate_json(row["report_json"])
+                if (not report.observations or any(item.verification != Verification.VERIFIED for item in report.observations)
+                    or draft.report_sha256 != report.sha256 or draft.verified_observations != report.observations):
+                    raise ReportNotVerified
             conn.execute(
                 "INSERT INTO case_drafts(case_id,draft_json) VALUES (?,?) ON CONFLICT(case_id) DO NOTHING",
                 (str(case_id), draft.model_dump_json()),

@@ -9,9 +9,11 @@ import os
 from typing import Literal, Protocol, TypedDict
 
 import httpx
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.models import Fixture
+from app.reports import Report, Observation, Verification
+from app.retrieval import TfidfIndex
 
 
 class WorkflowError(Exception):
@@ -22,6 +24,7 @@ class Evidence(BaseModel):
     id: str
     title: str
     text: str
+    score: float | None = None
 
 
 class Draft(BaseModel):
@@ -30,6 +33,9 @@ class Draft(BaseModel):
     model_name: str
     engine: Literal["python", "langgraph"]
     corpus_version: str = "fictional-v1"
+    retrieval_method: str = "keyword-v1"
+    report_sha256: str | None = None
+    verified_observations: list[Observation] = Field(default_factory=list)
     facts: list[str]
     missing_fields: list[str]
     evidence: list[Evidence]
@@ -49,19 +55,24 @@ CORPUS = (
     Evidence(id="DOC-01", title="Fictional intake checklist", text="Record the stated concern, onset, and context; explicitly record missing fields."),
     Evidence(id="DOC-02", title="Fictional laboratory document checklist", text="Keep every extracted field linked to its original report and mark unverified fields."),
     Evidence(id="DOC-03", title="Review workflow policy", text="All draft summaries require a simulated human reviewer; no care decisions are generated."),
+    Evidence(id="DOC-04", title="Software release checklist", text="Run automated tests, build the application and record release versions."),
+    Evidence(id="DOC-05", title="Infrastructure backup checklist", text="Keep backup snapshots, test restore, and record database recovery."),
+    Evidence(id="DOC-06", title="Accessibility checklist", text="Check keyboard navigation, readable text, and accessible interface labels."),
 )
 RECORDS = {
     Fixture.INTAKE: {
         "facts": ["Example subject reports a fictional concern.", "Onset is recorded as unknown."],
         "missing": ["Onset", "Medication history", "Allergy history"],
-        "query": ["intake", "review"],
+        "query": ["fictional intake checklist concern onset context missing fields"],
     },
     Fixture.REPORT: {
         "facts": ["Example laboratory document is marked fictional.", "This draft uses the predefined case fixture, not the extracted PDF."],
         "missing": ["Specimen date", "Report verification status (see separate document review)"],
-        "query": ["laboratory", "review"],
+        "query": ["fictional laboratory document checklist extracted field original report"],
     },
 }
+INDEX = TfidfIndex({entry.id: entry.title + " " + entry.text for entry in CORPUS})
+BY_ID = {entry.id: entry for entry in CORPUS}
 
 
 class Selector(Protocol):
@@ -122,6 +133,7 @@ class OpenAISelector:
 
 class State(TypedDict, total=False):
     fixture: Fixture
+    report: Report | None
     facts: list[str]
     missing: list[str]
     query: list[str]
@@ -159,13 +171,24 @@ class Workflow:
 
     def intake(self, state: State) -> State:
         record = RECORDS[state["fixture"]]
-        return {"facts": record["facts"], "missing": record["missing"], "query": record["query"], "steps": ["intake"]}
+        facts = list(record["facts"])
+        missing = list(record["missing"])
+        report = state.get("report")
+        if report is not None:
+            if state["fixture"] != Fixture.REPORT or not report.observations or any(item.verification != Verification.VERIFIED for item in report.observations):
+                raise WorkflowError("Document fields must all be verified before generating a linked draft.")
+            facts = ["Fictional report extracted and all fields verified against the source document."] + [f"Verified source row (page {item.source_page}): {item.source_text}" for item in report.observations]
+            missing = ["Specimen date (not printed in the fictional fixture)"]
+        return {"facts": facts, "missing": missing, "query": record["query"], "steps": ["intake"]}
 
     def retrieve(self, state: State) -> State:
-        hits = [entry for entry in CORPUS if any(word in entry.title.lower() for word in state["query"])]
-        if not hits:
-            raise WorkflowError("No evidence retrieved.")
-        return {"evidence": hits, "steps": state["steps"] + ["retrieve"]}
+        hits = INDEX.search(" ".join(state["query"]), limit=1)
+        if not hits or hits[0].score < 0.12:
+            raise WorkflowError("No sufficiently relevant evidence retrieved.")
+        primary = BY_ID[hits[0].document_id].model_copy(update={"score": round(hits[0].score, 4)})
+        # Mandatory governance policy is injected separately, not represented as a search hit.
+        entries = [primary, BY_ID["DOC-03"]] if primary.id != "DOC-03" else [primary]
+        return {"evidence": entries, "steps": state["steps"] + ["retrieve"]}
 
     def select(self, state: State) -> State:
         selected = self.selector.select(state["facts"], state["evidence"])
@@ -176,12 +199,13 @@ class Workflow:
         ids = state["selected"].evidence_ids
         if not ids or len(ids) != len(set(ids)) or not set(ids).issubset(allowed) or "DOC-03" not in ids:
             raise WorkflowError("Evidence selection failed independent validation.")
-        if not set(ids).intersection({"DOC-01", "DOC-02"}):
+        expected = "DOC-01" if state["fixture"] == Fixture.INTAKE else "DOC-02"
+        if expected not in ids:
             raise WorkflowError("Relevant fixture checklist is missing.")
         return {"safe_evidence": [allowed[id_] for id_ in ids], "steps": state["steps"] + ["verify"]}
 
-    def run(self, fixture: Fixture) -> Draft:
-        state: State = {"fixture": fixture}
+    def run(self, fixture: Fixture, report: Report | None = None) -> Draft:
+        state: State = {"fixture": fixture, "report": report}
         if self.graph is not None:
             state = self.graph.invoke(state)
         else:
@@ -192,6 +216,10 @@ class Workflow:
             model_mode=self.selector.mode,
             model_name=self.selector.name,
             engine=self.engine,
+            corpus_version="fictional-v2",
+            retrieval_method="tfidf-cosine-v1",
+            report_sha256=report.sha256 if report else None,
+            verified_observations=report.observations if report else [],
             facts=state["facts"],
             missing_fields=state["missing"],
             evidence=state["safe_evidence"],
