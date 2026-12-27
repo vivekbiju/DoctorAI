@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const statuses = {pending_review: "Awaiting review", reviewed: "Accepted", rejected: "Rejected"};
 const names = {"demo-intake": "Intake example", "demo-report": "Report example"};
 let cases = [], selected = null, busy = false;
+const drafts = new Map();
 
 async function request(path, options = {}) {
   const response = await fetch(path, {headers: {"Content-Type": "application/json"}, ...options});
@@ -19,7 +20,8 @@ function status(element, value) {
 }
 function setBusy(value) {
   busy = value;
-  ["intake", "report", "refresh", "accept", "reject"].forEach(id => $(id).disabled = value);
+  ["intake", "report", "refresh", "accept", "reject", "generate-draft"].forEach(id => $(id).disabled = value);
+  document.querySelectorAll(".case-button").forEach(button => button.disabled = value);
 }
 function render() {
   $("total").textContent = cases.length;
@@ -34,13 +36,14 @@ function render() {
     const button = document.createElement("button");
     button.className = "case-button";
     button.type = "button";
+    button.disabled = busy;
     button.setAttribute("aria-pressed", String(selected === c.id));
     const line = document.createElement("span"); line.className = "case-line";
     const title = document.createElement("strong"); title.textContent = names[c.fixture] || "Fictional case";
     const badge = document.createElement("span"); status(badge, c.status);
     const id = document.createElement("small"); id.textContent = "Case " + c.id.slice(0, 8);
     line.append(title, badge); button.append(line, id); li.append(button); $("queue").append(li);
-    button.addEventListener("click", () => { selected = c.id; render(); });
+    button.addEventListener("click", () => { selected = c.id; render(); run(loadDraft); });
   });
   const caseItem = cases.find(c => c.id === selected);
   $("placeholder").hidden = Boolean(caseItem);
@@ -50,6 +53,7 @@ function render() {
   $("detail-name").textContent = names[caseItem.fixture] || "Fictional case";
   $("detail-id").textContent = caseItem.id;
   $("detail-summary").textContent = caseItem.summary;
+  renderDraft(caseItem);
   $("review-actions").hidden = caseItem.status !== "pending_review";
   $("review-done").hidden = caseItem.status === "pending_review";
   $("events").replaceChildren();
@@ -63,6 +67,36 @@ function render() {
     item.append(title, stamp); $("events").append(item);
   });
 }
+function renderDraft(caseItem) {
+  const draft = drafts.get(caseItem.id);
+  $("draft-output").hidden = !draft;
+  $("generate-draft").hidden = Boolean(draft) || caseItem.status !== "pending_review";
+  $("draft-hint").textContent = draft ? "Saved fictional draft; no medical advice." :
+    caseItem.status === "pending_review" ? "Generate a draft using a predefined fictional fixture and invented documentation checklist." : "No draft was generated before this case was reviewed.";
+  if (!draft) return;
+  $("draft-mode").textContent = (draft.model_mode === "demo" ? "Deterministic demo" : "OpenAI model") + " · " + draft.engine;
+  for (const [id, entries] of [["draft-facts", draft.facts], ["draft-missing", draft.missing_fields]]) {
+    $(id).replaceChildren();
+    entries.forEach(text => { const item = document.createElement("li"); item.textContent = text; $(id).append(item); });
+  }
+  $("draft-evidence").replaceChildren();
+  draft.evidence.forEach(source => {
+    const card = document.createElement("article");
+    card.className = "evidence-card";
+    const heading = document.createElement("strong");
+    heading.textContent = source.id + " · " + source.title;
+    const body = document.createElement("p"); body.textContent = source.text;
+    card.append(heading, body); $("draft-evidence").append(card);
+  });
+  $("draft-steps").textContent = draft.steps.join(" → ");
+}
+async function loadDraft() {
+  if (!selected) return;
+  const id = selected;
+  const draft = await request("/v1/cases/" + encodeURIComponent(id) + "/draft");
+  drafts.set(id, draft);
+  render();
+}
 async function refresh() {
   const health = await request("/health");
   if (health.clinical_use !== false) throw new Error("Unexpected service mode. Stop using this demo.");
@@ -70,6 +104,7 @@ async function refresh() {
   $("connection").textContent = "Local API online";
   $("connection").classList.remove("offline");
   render();
+  await loadDraft();
 }
 async function run(task) {
   if (busy) return;
@@ -100,6 +135,13 @@ $("refresh").addEventListener("click", () => run(refresh));
 $("filter").addEventListener("change", render);
 $("accept").addEventListener("click", () => review("accept"));
 $("reject").addEventListener("click", () => review("reject"));
+$("generate-draft").addEventListener("click", () => run(async () => {
+  if (!selected) return;
+  const id = selected;
+  const draft = await request("/v1/cases/" + encodeURIComponent(id) + "/draft", {method:"POST"});
+  drafts.set(id, draft);
+  render();
+}));
 run(async () => {
   try { await refresh(); }
   catch (err) {

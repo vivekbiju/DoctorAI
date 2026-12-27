@@ -44,6 +44,18 @@
             <h3 id="detail-name"></h3>
             <dl><dt>Case ID</dt><dd id="detail-id" class="mono"></dd><dt>Data source</dt><dd>Predefined synthetic fixture</dd><dt>Clinical recommendations</dt><dd>None generated</dd></dl>
             <h3 class="section-label">Case summary</h3><p id="detail-summary" class="summary"></p>
+            <section class="draft-section" aria-labelledby="draft-title">
+              <div class="panel-head"><h3 id="draft-title" class="section-label">Evidence-linked draft</h3><button id="generate-draft" class="secondary" type="button">Generate draft</button></div>
+              <p class="muted" id="draft-hint">The workflow uses only fictional fixtures and an invented documentation checklist.</p>
+              <div id="draft-output" hidden>
+                <span class="status" id="draft-mode"></span>
+                <h4>Recorded facts</h4><ul id="draft-facts"></ul>
+                <h4>Missing information</h4><ul id="draft-missing"></ul>
+                <h4>Retrieved evidence</h4><div id="draft-evidence"></div>
+                <h4>Workflow steps</h4><p id="draft-steps" class="muted"></p>
+                <div class="notice">Draft verified for fixture consistency only. Simulated human review remains required.</div>
+              </div>
+            </section>
             <div id="review-actions"><h3 class="section-label">Simulated review</h3><p class="muted">This decision records a software workflow event only.</p><div class="actions"><button id="reject" type="button" class="secondary">Reject example</button><button id="accept" type="button" class="primary">Accept example</button></div></div>
             <div id="review-done" class="notice" hidden>Review recorded. No medical decision was made.</div>
             <h3 class="section-label history-heading">Review history</h3><ol id="events" class="event-list"></ol>

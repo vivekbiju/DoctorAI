@@ -11,6 +11,7 @@ from typing import Iterator, Protocol
 from uuid import UUID, uuid4
 
 from app.models import AuditEvent, Case, Decision, EventType, FIXTURES, Fixture, Status
+from app.workflow import Draft
 
 
 class CaseNotFound(Exception):
@@ -26,6 +27,8 @@ class CaseStore(Protocol):
     def list(self) -> list[Case]: ...
     def get(self, case_id: UUID) -> Case: ...
     def review(self, case_id: UUID, decision: Decision) -> Case: ...
+    def get_draft(self, case_id: UUID) -> Draft | None: ...
+    def save_draft(self, case_id: UUID, draft: Draft) -> Draft: ...
 
 
 def now() -> str:
@@ -38,7 +41,7 @@ class SQLiteCaseStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._write() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version > 1:
+            if version > 2:
                 raise RuntimeError("Database schema is newer than this application.")
             if version == 0:
                 conn.execute("""
@@ -63,6 +66,14 @@ class SQLiteCaseStore:
                 conn.execute("CREATE INDEX idx_case_events_case ON case_events(case_id, id)")
                 conn.execute("CREATE INDEX idx_cases_created ON cases(created_at, id)")
                 conn.execute("PRAGMA user_version = 1")
+            if version < 2:
+                conn.execute("""
+                    CREATE TABLE case_drafts (
+                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
+                        draft_json TEXT NOT NULL
+                    )
+                """)
+                conn.execute("PRAGMA user_version = 2")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
@@ -146,3 +157,23 @@ class SQLiteCaseStore:
             conn.execute("UPDATE cases SET status=? WHERE id=?", (status.value, str(case_id)))
             self._event(conn, str(case_id), event, "simulated-reviewer")
             return self._get(conn, case_id)
+
+    def get_draft(self, case_id: UUID) -> Draft | None:
+        with self._read() as conn:
+            self._get(conn, case_id)
+            row = conn.execute("SELECT draft_json FROM case_drafts WHERE case_id=?", (str(case_id),)).fetchone()
+            return Draft.model_validate_json(row["draft_json"]) if row else None
+
+    def save_draft(self, case_id: UUID, draft: Draft) -> Draft:
+        with self._write() as conn:
+            case = self._get(conn, case_id)
+            if case.status != Status.PENDING:
+                raise CaseAlreadyReviewed
+            if draft.fixture != case.fixture:
+                raise ValueError("Draft fixture does not match case.")
+            conn.execute(
+                "INSERT INTO case_drafts(case_id,draft_json) VALUES (?,?) ON CONFLICT(case_id) DO NOTHING",
+                (str(case_id), draft.model_dump_json()),
+            )
+            row = conn.execute("SELECT draft_json FROM case_drafts WHERE case_id=?", (str(case_id),)).fetchone()
+            return Draft.model_validate_json(row["draft_json"])

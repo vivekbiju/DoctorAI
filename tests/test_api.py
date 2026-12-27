@@ -1,3 +1,4 @@
+import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -81,6 +82,18 @@ class TestDoctorAI(unittest.TestCase):
             results = list(pool.map(review, [Decision.ACCEPT, Decision.REJECT]))
         self.assertEqual(sorted(results), [False, True])
         self.assertEqual(len(store.get(case.id).events), 2)
+
+    def test_upgrade_existing_v1_database(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "old.db"
+            store = SQLiteCaseStore(path)
+            case = store.create(Fixture.REPORT)
+            with sqlite3.connect(path) as conn:
+                conn.execute("DROP TABLE case_drafts")
+                conn.execute("PRAGMA user_version=1")
+            upgraded = SQLiteCaseStore(path)
+            self.assertEqual(upgraded.get(case.id), case)
+            self.assertIsNone(upgraded.get_draft(case.id))
 
     def test_unknown_case(self):
         self.assertEqual(self.client.get(f"/v1/cases/{uuid4()}").status_code, 404)
