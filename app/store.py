@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 from app.models import AuditEvent, Case, Decision, EventType, FIXTURES, Fixture, Status
 from app.workflow import Draft
+from app.interview import Interview, InterviewReply, InterviewUnavailable, InterviewIncomplete, build_interview, apply_reply
 from app.reports import (Report, Verification, ReportUnavailable, ObservationNotFound,
                          ObservationAlreadyReviewed, ReportNotVerified, generate_fixture, extract_report)
 
@@ -35,6 +36,9 @@ class CaseStore(Protocol):
     def create_report(self, case_id: UUID) -> Report: ...
     def get_report_pdf(self, case_id: UUID) -> bytes: ...
     def verify_observation(self, case_id: UUID, observation_id: str, decision: str) -> Report: ...
+    def create_interview(self) -> Interview: ...
+    def get_interview(self, case_id: UUID) -> Interview | None: ...
+    def answer_interview(self, case_id: UUID, reply: InterviewReply) -> Interview: ...
 
 
 def now() -> str:
@@ -47,7 +51,7 @@ class SQLiteCaseStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._write() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise RuntimeError("Database schema is newer than this application.")
             if version == 0:
                 conn.execute("""
@@ -89,6 +93,14 @@ class SQLiteCaseStore:
                     )
                 """)
                 conn.execute("PRAGMA user_version = 3")
+            if version < 4:
+                conn.execute("""
+                    CREATE TABLE case_interviews (
+                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
+                        interview_json TEXT NOT NULL
+                    )
+                """)
+                conn.execute("PRAGMA user_version = 4")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
@@ -168,6 +180,9 @@ class SQLiteCaseStore:
             if case.status != Status.PENDING:
                 raise CaseAlreadyReviewed
             if decision == Decision.ACCEPT:
+                interview = self._interview(conn, case_id)
+                if interview is not None and not interview.complete:
+                    raise InterviewIncomplete
                 row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
                 if row is not None:
                     report = Report.model_validate_json(row["report_json"])
@@ -192,6 +207,9 @@ class SQLiteCaseStore:
                 raise CaseAlreadyReviewed
             if draft.fixture != case.fixture:
                 raise ValueError("Draft fixture does not match case.")
+            interview = self._interview(conn, case_id)
+            if interview is not None and (not interview.complete or draft.intake_answers != interview.answers):
+                raise InterviewIncomplete
             if case.fixture == Fixture.REPORT:
                 row = conn.execute("SELECT report_json FROM case_reports WHERE case_id=?", (str(case_id),)).fetchone()
                 if row is None:
@@ -257,3 +275,36 @@ class SQLiteCaseStore:
             item.verified_at = datetime.now(timezone.utc)
             conn.execute("UPDATE case_reports SET report_json=? WHERE case_id=?", (report.model_dump_json(), str(case_id)))
             return report
+
+    def _interview(self, conn, case_id: UUID) -> Interview | None:
+        row = conn.execute("SELECT interview_json FROM case_interviews WHERE case_id=?", (str(case_id),)).fetchone()
+        return Interview.model_validate_json(row["interview_json"]) if row else None
+
+    def create_interview(self) -> Interview:
+        case_id = uuid4()
+        interview = build_interview(case_id, [])
+        with self._write() as conn:
+            conn.execute("INSERT INTO cases(id,fixture,status,summary,created_at) VALUES (?,?,?,?,?)",
+                         (str(case_id),Fixture.INTAKE.value,Status.PENDING.value,"Fictional guided interview. Only predefined selections are recorded.",now()))
+            self._event(conn,str(case_id),EventType.CREATED,"demo-interview")
+            conn.execute("INSERT INTO case_interviews(case_id,interview_json) VALUES (?,?)",
+                         (str(case_id),interview.model_dump_json()))
+            return interview
+
+    def get_interview(self, case_id: UUID) -> Interview | None:
+        with self._read() as conn:
+            self._get(conn,case_id)
+            return self._interview(conn,case_id)
+
+    def answer_interview(self, case_id: UUID, reply: InterviewReply) -> Interview:
+        with self._write() as conn:
+            case = self._get(conn,case_id)
+            interview = self._interview(conn,case_id)
+            if interview is None:
+                raise InterviewUnavailable
+            if case.status != Status.PENDING:
+                raise CaseAlreadyReviewed
+            updated = apply_reply(interview,reply)
+            conn.execute("UPDATE case_interviews SET interview_json=? WHERE case_id=?",
+                         (updated.model_dump_json(),str(case_id)))
+            return updated

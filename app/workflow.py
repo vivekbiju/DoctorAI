@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.models import Fixture
 from app.reports import Report, Observation, Verification
+from app.interview import Interview, Answer
 from app.retrieval import TfidfIndex
 
 
@@ -36,6 +37,8 @@ class Draft(BaseModel):
     retrieval_method: str = "keyword-v1"
     report_sha256: str | None = None
     verified_observations: list[Observation] = Field(default_factory=list)
+    intake_answers: list[Answer] = Field(default_factory=list)
+    interview_version: str | None = None
     facts: list[str]
     missing_fields: list[str]
     evidence: list[Evidence]
@@ -134,6 +137,7 @@ class OpenAISelector:
 class State(TypedDict, total=False):
     fixture: Fixture
     report: Report | None
+    interview: Interview | None
     facts: list[str]
     missing: list[str]
     query: list[str]
@@ -173,6 +177,12 @@ class Workflow:
         record = RECORDS[state["fixture"]]
         facts = list(record["facts"])
         missing = list(record["missing"])
+        interview = state.get("interview")
+        if interview is not None:
+            if state["fixture"] != Fixture.INTAKE or not interview.complete:
+                raise WorkflowError("Complete the fictional interview first.")
+            facts = [answer.label for answer in interview.answers if not answer.unknown]
+            missing = [answer.field for answer in interview.answers if answer.unknown]
         report = state.get("report")
         if report is not None:
             if state["fixture"] != Fixture.REPORT or not report.observations or any(item.verification != Verification.VERIFIED for item in report.observations):
@@ -204,8 +214,8 @@ class Workflow:
             raise WorkflowError("Relevant fixture checklist is missing.")
         return {"safe_evidence": [allowed[id_] for id_ in ids], "steps": state["steps"] + ["verify"]}
 
-    def run(self, fixture: Fixture, report: Report | None = None) -> Draft:
-        state: State = {"fixture": fixture, "report": report}
+    def run(self, fixture: Fixture, report: Report | None = None, interview: Interview | None = None) -> Draft:
+        state: State = {"fixture": fixture, "report": report, "interview": interview}
         if self.graph is not None:
             state = self.graph.invoke(state)
         else:
@@ -220,6 +230,8 @@ class Workflow:
             retrieval_method="tfidf-cosine-v1",
             report_sha256=report.sha256 if report else None,
             verified_observations=report.observations if report else [],
+            intake_answers=interview.answers if interview else [],
+            interview_version=interview.version if interview else None,
             facts=state["facts"],
             missing_fields=state["missing"],
             evidence=state["safe_evidence"],

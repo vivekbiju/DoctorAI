@@ -91,6 +91,7 @@ class TestDoctorAI(unittest.TestCase):
             with sqlite3.connect(path) as conn:
                 conn.execute("DROP TABLE case_drafts")
                 conn.execute("DROP TABLE case_reports")
+                conn.execute("DROP TABLE case_interviews")
                 conn.execute("PRAGMA user_version=1")
             upgraded = SQLiteCaseStore(path)
             self.assertEqual(upgraded.get(case.id), case)

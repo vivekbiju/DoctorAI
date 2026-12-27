@@ -2,9 +2,10 @@
 const $ = (id) => document.getElementById(id);
 const statuses = {pending_review: "Awaiting review", reviewed: "Accepted", rejected: "Rejected"};
 const names = {"demo-intake": "Intake example", "demo-report": "Report example"};
-let cases = [], selected = null, busy = false;
+let cases = [], selected = new URLSearchParams(location.search).get("case"), busy = false;
 const drafts = new Map();
 const reports = new Map();
+const interviews = new Map();
 
 async function request(path, options = {}) {
   const response = await fetch(path, {headers: {"Content-Type": "application/json"}, ...options});
@@ -58,6 +59,7 @@ function render() {
   $("detail-name").textContent = names[caseItem.fixture] || "Fictional case";
   $("detail-id").textContent = caseItem.id;
   $("detail-summary").textContent = caseItem.summary;
+  renderInterview(caseItem);
   renderReport(caseItem);
   renderDraft(caseItem);
   $("review-actions").hidden = caseItem.status !== "pending_review";
@@ -72,6 +74,19 @@ function render() {
     stamp.textContent = new Date(event.occurred_at).toLocaleString() + " · " + event.actor;
     item.append(title, stamp); $("events").append(item);
   });
+}
+function renderInterview(caseItem) {
+  const interview = interviews.get(caseItem.id);
+  $("interview-section").hidden = !interview;
+  if (!interview) return;
+  $("interview-progress").textContent = interview.answers.length + "/" + interview.total_questions + " fictional answers recorded.";
+  $("interview-answers").replaceChildren();
+  interview.answers.forEach(answer => {
+    const li = document.createElement("li"); li.textContent = answer.field + " · " + answer.label;
+    $("interview-answers").append(li);
+  });
+  $("continue-interview").hidden = interview.complete || caseItem.status !== "pending_review";
+  $("continue-interview").href = "/intake?case=" + encodeURIComponent(caseItem.id);
 }
 function renderReport(caseItem) {
   $("report-section").hidden = caseItem.fixture !== "demo-report";
@@ -120,10 +135,13 @@ function renderDraft(caseItem) {
   const draft = drafts.get(caseItem.id);
   $("draft-output").hidden = !draft;
   const report = reports.get(caseItem.id);
-  const ready = caseItem.fixture !== "demo-report" || Boolean(report?.observations.length && report.observations.every(item => item.verification === "verified"));
+  const interview = interviews.get(caseItem.id);
+  const ready = caseItem.fixture === "demo-report"
+    ? Boolean(report?.observations.length && report.observations.every(item => item.verification === "verified"))
+    : (!interview || interview.complete);
   $("generate-draft").hidden = Boolean(draft) || caseItem.status !== "pending_review" || !ready;
   $("draft-hint").textContent = draft ? "Saved fictional draft; no medical advice." :
-    caseItem.status === "pending_review" ? (ready ? "Generate a draft using fictional data and the invented checklist index." : "Extract the report and verify every field first.") : "No draft was generated before this case was reviewed.";
+    caseItem.status === "pending_review" ? (ready ? "Generate a draft using fictional data and the invented checklist index." : caseItem.fixture === "demo-report" ? "Extract the report and verify every field first." : "Complete the guided interview first.") : "No draft was generated before this case was reviewed.";
   if (!draft) return;
   $("draft-mode").textContent = (draft.model_mode === "demo" ? "Deterministic demo" : "OpenAI model") + " · " + draft.engine;
   for (const [id, entries] of [["draft-facts", draft.facts], ["draft-missing", draft.missing_fields]]) {
@@ -167,6 +185,7 @@ async function loadDetails() {
   const id = selected;
   const item = cases.find(c => c.id === id);
   if (item && item.fixture === "demo-report") reports.set(id, await request("/v1/cases/" + encodeURIComponent(id) + "/report"));
+  if (item && item.fixture === "demo-intake") interviews.set(id, await request("/v1/cases/" + encodeURIComponent(id) + "/interview"));
   await loadDraft();
 }
 async function refresh() {

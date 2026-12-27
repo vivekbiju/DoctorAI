@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.models import Case, CreateCase, Review, Status, Fixture
 from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
 from app.workflow import Draft, Workflow, WorkflowError, configured_workflow
+from app.interview import (Interview, StartInterview, InterviewReply, InterviewUnavailable, InterviewConflict, InvalidChoice, InterviewIncomplete)
 from app.reports import (Report, VerifyObservation, ReportUnavailable, ObservationNotFound,
                          ObservationAlreadyReviewed, ReportNotVerified, ExtractionError, Verification)
 
@@ -28,7 +29,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.6.0",
+        version="0.7.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -65,6 +66,8 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             raise HTTPException(status_code=409, detail="Case already reviewed") from None
         except ReportNotVerified:
             raise HTTPException(status_code=409, detail="Verify all extracted observations before accepting this report case.") from None
+        except InterviewIncomplete:
+            raise HTTPException(status_code=409, detail="Complete the fictional interview before accepting.") from None
 
     @application.get("/v1/cases/{case_id}/draft", response_model=Draft | None)
     def get_draft(case_id: UUID, request: Request):
@@ -88,7 +91,10 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
                 report = repository.get_report(case_id)
                 if report is None or not report.observations or any(item.verification != Verification.VERIFIED for item in report.observations):
                     raise ReportNotVerified
-            draft = request.app.state.workflow.run(case.fixture, report)
+            interview = repository.get_interview(case_id)
+            if interview is not None and not interview.complete:
+                raise InterviewIncomplete
+            draft = request.app.state.workflow.run(case.fixture, report, interview)
             return repository.save_draft(case_id, draft)
         except CaseNotFound:
             raise HTTPException(status_code=404, detail="Unknown case") from None
@@ -96,6 +102,8 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             raise HTTPException(status_code=409, detail="Case already reviewed") from None
         except ReportNotVerified:
             raise HTTPException(status_code=409, detail="Extract the fictional report and verify every field before generating its draft.") from None
+        except InterviewIncomplete:
+            raise HTTPException(status_code=409, detail="Complete the fictional interview before generating its draft.") from None
         except WorkflowError:
             raise HTTPException(status_code=422, detail="Workflow blocked; no draft saved. Check configuration and try again.") from None
 
@@ -134,11 +142,37 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         except (CaseAlreadyReviewed, ObservationAlreadyReviewed):
             raise HTTPException(status_code=409, detail="Case or observation already reviewed") from None
 
+    @application.post("/v1/interviews", response_model=Interview, status_code=201)
+    def start_interview(payload: StartInterview, request: Request):
+        return store(request).create_interview()
+
+    @application.get("/v1/cases/{case_id}/interview", response_model=Interview | None)
+    def get_interview(case_id: UUID, request: Request):
+        try:
+            return store(request).get_interview(case_id)
+        except CaseNotFound:
+            raise HTTPException(status_code=404, detail="Unknown case") from None
+
+    @application.post("/v1/cases/{case_id}/interview/reply", response_model=Interview)
+    def reply_interview(case_id: UUID, payload: InterviewReply, request: Request):
+        try:
+            return store(request).answer_interview(case_id,payload)
+        except (CaseNotFound, InterviewUnavailable):
+            raise HTTPException(status_code=404, detail="Interview not found") from None
+        except (CaseAlreadyReviewed, InterviewConflict):
+            raise HTTPException(status_code=409, detail="Interview step is no longer active") from None
+        except InvalidChoice:
+            raise HTTPException(status_code=422, detail="Choose a predefined fictional answer") from None
+
     application.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
 
     @application.get("/", include_in_schema=False)
     def dashboard():
         return FileResponse(WEB_DIR / "index.html")
+
+    @application.get("/intake", include_in_schema=False)
+    def intake_page():
+        return FileResponse(WEB_DIR / "intake.html")
 
     return application
 

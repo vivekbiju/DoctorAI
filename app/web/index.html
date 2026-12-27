@@ -12,7 +12,7 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
-      <nav aria-label="Workspace"><a class="nav-current" href="/" aria-current="page">Review workspace</a><a href="/docs">API documentation <span aria-hidden="true">↗</span></a></nav>
+      <nav aria-label="Workspace"><a class="nav-current" href="/" aria-current="page">Review workspace</a><a href="/intake">Patient simulator</a><a href="/docs">API documentation <span aria-hidden="true">↗</span></a></nav>
       <div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div>
     </aside>
     <main id="main">
@@ -44,6 +44,12 @@
             <h3 id="detail-name"></h3>
             <dl><dt>Case ID</dt><dd id="detail-id" class="mono"></dd><dt>Data source</dt><dd>Predefined synthetic fixture</dd><dt>Clinical recommendations</dt><dd>None generated</dd></dl>
             <h3 class="section-label">Case summary</h3><p id="detail-summary" class="summary"></p>
+            <section id="interview-section" class="draft-section" hidden>
+              <h3 class="section-label">Guided fictional interview</h3>
+              <p id="interview-progress" class="muted"></p>
+              <ul id="interview-answers"></ul>
+              <a id="continue-interview" class="pdf-link" hidden>Continue interview ↗</a>
+            </section>
             <section id="report-section" class="draft-section" aria-labelledby="report-title" hidden>
               <div class="panel-head"><h3 id="report-title" class="section-label">Laboratory document review</h3><button id="extract-report" class="primary" type="button">Extract synthetic PDF</button></div>
               <p class="muted" id="report-hint">Generate and extract a fictional PDF. Real patient uploads are disabled.</p>

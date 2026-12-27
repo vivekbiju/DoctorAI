@@ -71,6 +71,10 @@ Run the small retrieval smoke evaluation:
 
 This is a tiny fictional, hand-written retrieval benchmark and does not measure clinical performance or generalization.
 
+## Guided patient simulator (v0.7.0)
+
+Visit /intake and start a fictional interview. The application asks four predefined questions with allowed choices only (concern, onset, medication history and allergy history). A partially completed interview can be resumed through its case URL. Answers persist in SQLite, schema version 4. The reviewer workspace can inspect the captured answers, and generation of a linked draft or acceptance is blocked until the interview is complete. The workflow preserves the selected facts and explicitly unknown fields; no medical reasoning, diagnosis, triage or treatment is performed. The earlier fixed intake fixture remains available for testing.
+
 ## Safety boundaries
 
 - Fictional fixtures only. Do not submit real patient information.

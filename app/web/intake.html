@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DoctorAI | Fictional intake simulator</title>
+<link rel="stylesheet" href="/assets/styles.css"><script src="/assets/intake.js" defer></script></head>
+<body>
+<a class="skip" href="#main">Skip to interview</a>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
+    <nav aria-label="Workspace"><a href="/">Review workspace</a><a href="/intake" class="nav-current" aria-current="page">Patient simulator</a><a href="/docs">API documentation <span aria-hidden="true">↗</span></a></nav>
+    <div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div>
+  </aside>
+  <main id="main" class="intake-main">
+    <header class="top"><div><h1>Patient interview simulator</h1><p>Experience a guided intake for a fictional character.</p></div></header>
+    <div class="notice"><strong>Research demo</strong><span>Choose fictional responses only. No free text, medical advice or real patient information.</span></div>
+    <section class="interview-card" aria-labelledby="interview-title">
+      <div class="panel-head"><div><h2 id="interview-title">Guided intake</h2><p id="progress-text">Start a fictional case to begin.</p></div><button id="start" class="secondary" type="button">Start new interview</button></div>
+      <progress id="progress" max="4" value="0" aria-label="Interview progress"></progress>
+      <div id="transcript" class="transcript" aria-live="polite"></div>
+      <div id="question-area" hidden><h3 id="question" class="question-card"></h3><div id="choices" class="choice-list"></div></div>
+      <div id="complete" class="complete-card" hidden><h3>Interview complete</h3><p>Fictional responses are saved and available for simulated clinician review. No diagnosis or treatment has been provided.</p><a id="review-link" class="primary" href="/">Open reviewer workspace</a></div>
+      <p id="intake-error" role="alert" class="feedback" hidden></p>
+    </section>
+    <footer>DoctorAI · Local prototype · All interview responses are predefined fictional options.</footer>
+  </main>
+</div>
+</body></html>
