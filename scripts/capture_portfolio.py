@@ -12,7 +12,7 @@ from threading import Thread
 from time import sleep
 
 import uvicorn
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from app.accounts import Accounts
 from app.main import create_app
 from app.models import Fixture, Decision
@@ -70,11 +70,11 @@ def main():
                 page.goto(base+"/?case="+str(case.id))
                 page.wait_for_selector("#detail:visible")
                 page.wait_for_selector(".account-box")
-                page.wait_for_function("document.querySelector('#draft-mode').textContent.includes('Deterministic demo')")
+                expect(page.locator("#draft-mode")).to_contain_text("Deterministic demo", timeout=15000)
                 page.screenshot(path=str(output/"review-workspace.jpg"),type="jpeg",quality=78,full_page=True)
                 page.goto(base+"/?case="+str(report_case.id))
                 page.wait_for_selector("#report-output:visible")
-                page.get_by_text("3/3 fields verified", exact=False).wait_for()
+                expect(page.locator("#verification-summary")).to_contain_text("3/3 fields verified", timeout=15000)
                 page.screenshot(path=str(output/"document-review.jpg"),type="jpeg",quality=78,full_page=True)
                 page.goto(base+"/benchmark")
                 page.locator("#offline-run").click()
