@@ -38,7 +38,8 @@
         location.replace("/login");
       } catch (_) { logout.disabled = false; logout.textContent = "Retry sign out"; }
     });
-    box.append(name, role, logout);
+    const settings = document.createElement("a"); settings.href = "/account"; settings.className = "account-settings"; settings.textContent = "Change passphrase";
+    box.append(name, role, settings, logout);
     nav?.after(box);
   }).catch(() => {});
 })();

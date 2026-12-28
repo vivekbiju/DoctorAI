@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from app.accounts import Accounts, AccountError, Login, CreateAccount, LoginLimiter, COOKIE, SESSION_SECONDS
+from app.accounts import Accounts, AccountError, Login, CreateAccount, ChangePassword, ResetPassword, AccountStatus, LoginLimiter, COOKIE, SESSION_SECONDS
 from fastapi.staticfiles import StaticFiles
 
 from app.models import Case, CreateCase, Review, Status, Fixture
@@ -41,7 +41,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.12.1",
+        version="0.13.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -119,6 +119,25 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
         return {"status":"signed out"}
 
+    @application.get("/account", include_in_schema=False)
+    def account_page():
+        return FileResponse(WEB_DIR / "account.html")
+
+    @application.post("/v1/auth/password")
+    def change_password(payload: ChangePassword, request: Request, response: Response):
+        user = getattr(request.state, "user", None)
+        if not user or not request.cookies.get(COOKIE):
+            raise HTTPException(401, "Sign in required.")
+        if not request.app.state.login_limiter.allow():
+            raise HTTPException(429, "Too many attempts. Wait one minute.")
+        try:
+            result = request.app.state.accounts.change_password(user["username"], payload.current_password.get_secret_value(),
+                payload.new_password.get_secret_value(), request.cookies[COOKIE])
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+        response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
+        return result
+
     @application.get("/admin", include_in_schema=False)
     def admin_page():
         return FileResponse(WEB_DIR / "admin.html")
@@ -131,6 +150,27 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
     def create_account(payload: CreateAccount, request: Request):
         try:
             return request.app.state.accounts.create(payload.username, payload.password.get_secret_value(), payload.role, actor(request, "test-only"))
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @application.post("/v1/admin/users/{username}/status")
+    def account_status(username: str, payload: AccountStatus, request: Request):
+        try:
+            return request.app.state.accounts.set_active(username, payload.active, actor(request, "test-only"))
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @application.post("/v1/admin/users/{username}/revoke")
+    def revoke_sessions(username: str, request: Request):
+        try:
+            return request.app.state.accounts.revoke(username, actor(request, "test-only"))
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @application.post("/v1/admin/users/{username}/password")
+    def reset_password(username: str, payload: ResetPassword, request: Request):
+        try:
+            return request.app.state.accounts.reset_password(username, payload.new_password.get_secret_value(), actor(request, "test-only"))
         except AccountError as exc:
             raise HTTPException(400, str(exc)) from None
 

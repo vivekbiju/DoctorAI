@@ -41,6 +41,22 @@ class CreateAccount(BaseModel):
     role: Role = "reviewer"
 
 
+class ChangePassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+    new_password: SecretStr = Field(min_length=15, max_length=128)
+
+
+class ResetPassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_password: SecretStr = Field(min_length=15, max_length=128)
+
+
+class AccountStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: bool
+
+
 def digest_password(password: str, salt: bytes) -> bytes:
     # OWASP scrypt profile N=2^15, r=8, p=3 (32 MiB per invocation).
     return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**15, r=8, p=3, dklen=32, maxmem=64*1024*1024)
@@ -81,8 +97,11 @@ class Accounts:
             con.execute("""CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
                 role TEXT NOT NULL CHECK(role IN ('admin','reviewer')),
-                password_hash BLOB NOT NULL, salt BLOB NOT NULL, created_at TEXT NOT NULL
+                password_hash BLOB NOT NULL, salt BLOB NOT NULL, created_at TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
             )""")
+            if "active" not in {column["name"] for column in con.execute("PRAGMA table_info(users)")}:
+                con.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))")
             con.execute("""CREATE TABLE IF NOT EXISTS sessions (
                 token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
@@ -136,13 +155,19 @@ class Accounts:
         with closing(self.connect()) as con:
             row = con.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
         trial = digest_password(password, row["salt"] if row else bytes(16))
-        if row is None or not hmac.compare_digest(trial, row["password_hash"]):
+        if row is None or not hmac.compare_digest(trial, row["password_hash"]) or not row["active"]:
             with self.write() as con:
                 self.event(con, "unauthenticated", "login_failed", "login")
             return None
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
         with self.write() as con:
+            # Recheck after password hashing: a concurrent reset or deactivation
+            # must not issue a fresh session using the earlier credential.
+            current = con.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
+            if not current or not current["active"] or not hmac.compare_digest(current["password_hash"], row["password_hash"]):
+                self.event(con, "unauthenticated", "login_failed", "login")
+                return None
             con.execute("DELETE FROM sessions WHERE expires_at<=?", (int(time.time()),))
             if previous_token:
                 con.execute("DELETE FROM sessions WHERE token_hash=?", (token_digest(previous_token),))
@@ -156,7 +181,7 @@ class Accounts:
             return None
         with closing(self.connect()) as con:
             row = con.execute("""SELECT u.username,u.role,s.csrf FROM sessions s
-                JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?""",
+                JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1""",
                 (token_digest(token), int(time.time()))).fetchone()
             return dict(row) if row else None
 
@@ -167,7 +192,63 @@ class Accounts:
 
     def users(self):
         with closing(self.connect()) as con:
-            return [dict(r) for r in con.execute("SELECT username,role,created_at FROM users ORDER BY id")]
+            return [{**dict(r), "active": bool(r["active"])} for r in con.execute(
+                "SELECT username,role,created_at,active FROM users ORDER BY id")]
+
+    @staticmethod
+    def reviewer(con, username):
+        row = con.execute("SELECT id,role,active FROM users WHERE username=?", (username,)).fetchone()
+        if not row or row["role"] != "reviewer":
+            raise AccountError("Select an existing reviewer account. Administrator accounts cannot be managed here.")
+        return row
+
+    def set_active(self, username: str, active: bool, actor: str):
+        with self.write() as con:
+            row = self.reviewer(con, username)
+            if bool(row["active"]) != active:
+                con.execute("UPDATE users SET active=? WHERE id=?", (int(active), row["id"]))
+                con.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+                self.event(con, actor, "account_reactivated" if active else "account_deactivated", username)
+        return {"username": username, "active": active}
+
+    def revoke(self, username: str, actor: str):
+        with self.write() as con:
+            row = self.reviewer(con, username)
+            count = con.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],)).rowcount
+            self.event(con, actor, "sessions_revoked", username)
+        return {"username": username, "revoked": count}
+
+    def reset_password(self, username: str, password: str, actor: str):
+        if not 15 <= len(password) <= 128:
+            raise AccountError("Use a 15–128 character passphrase.")
+        salt = secrets.token_bytes(16)
+        digest = digest_password(password, salt)
+        with self.write() as con:
+            row = self.reviewer(con, username)
+            con.execute("UPDATE users SET password_hash=?,salt=? WHERE id=?", (digest, salt, row["id"]))
+            con.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+            self.event(con, actor, "password_reset", username)
+        return {"username": username, "status": "password reset"}
+
+    def change_password(self, username: str, current_password: str, new_password: str, token: str):
+        if not 15 <= len(new_password) <= 128 or current_password == new_password:
+            raise AccountError("Choose a different passphrase of 15–128 characters.")
+        with closing(self.connect()) as con:
+            row = con.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+        if not row or not row["active"] or not hmac.compare_digest(digest_password(current_password, row["salt"]), row["password_hash"]):
+            raise AccountError("Current passphrase is incorrect.")
+        salt = secrets.token_bytes(16)
+        digest = digest_password(new_password, salt)
+        with self.write() as con:
+            checked = con.execute("""SELECT u.password_hash FROM users u JOIN sessions s ON s.user_id=u.id
+                WHERE u.id=? AND u.active=1 AND s.token_hash=? AND s.expires_at>?""",
+                (row["id"], token_digest(token), int(time.time()))).fetchone()
+            if not checked or not hmac.compare_digest(checked["password_hash"], row["password_hash"]):
+                raise AccountError("Account or session changed. Sign in and try again.")
+            con.execute("UPDATE users SET password_hash=?,salt=? WHERE id=?", (digest, salt, row["id"]))
+            con.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+            self.event(con, "account:" + username, "password_changed", username)
+        return {"status": "password changed"}
 
     def events(self):
         with closing(self.connect()) as con:

@@ -75,7 +75,7 @@ class AuthTests(unittest.TestCase):
         users=self.client.get("/v1/admin/users").json()
         self.assertEqual(len(users),3)
         self.assertNotIn(PASSWORD,str(users))
-        self.assertTrue(all(set(u)=={"username","role","created_at"} for u in users))
+        self.assertTrue(all(set(u)=={"username","role","created_at","active"} for u in users))
         events=self.client.get("/v1/admin/audit").json()
         self.assertTrue(any(e["actor"]=="account:test-admin" and e["action"]=="account_created" for e in events))
         self.assertNotIn(PASSWORD,str(events))
@@ -138,16 +138,88 @@ class AuthTests(unittest.TestCase):
         self.login()
         for path, script in (("/", "dashboard.js"), ("/intake", "intake.js"),
                              ("/benchmark", "benchmark.js"), ("/admin", "admin.js"),
-                             ("/login", "login.js")):
+                             ("/login", "login.js"), ("/account", "account.js")):
             page = self.client.get(path)
             self.assertEqual(page.status_code, 200)
-            self.assertIn(f"/assets/{script}?v=0.12.1", page.text)
+            self.assertIn(f"/assets/{script}?v=0.13.0", page.text)
             self.assertEqual(page.headers["cache-control"], "no-store")
-            asset = self.client.get(f"/assets/{script}?v=0.12.1")
+            asset = self.client.get(f"/assets/{script}?v=0.13.0")
             self.assertEqual(asset.status_code, 200)
             self.assertEqual(asset.headers["cache-control"], "no-store")
-        self.assertIn("window.doctorFetch", self.client.get("/assets/intake.js?v=0.12.1").text)
-        self.assertEqual(self.client.get("/assets/auth.js?v=0.12.1").headers["cache-control"], "no-store")
+        self.assertIn("window.doctorFetch", self.client.get("/assets/intake.js?v=0.13.0").text)
+        self.assertEqual(self.client.get("/assets/auth.js?v=0.13.0").headers["cache-control"], "no-store")
+
+    def test_reviewer_lifecycle_revokes_sessions_and_preserves_history(self):
+        self.login()
+        admin_headers = self.csrf
+        with TestClient(self.app, base_url="http://127.0.0.1") as reviewer:
+            payload = {"username":"test-reviewer","password":PASSWORD}
+            signed = reviewer.post("/v1/auth/login", headers=HEADER, json=payload)
+            self.assertEqual(signed.status_code, 200)
+            token = reviewer.cookies.get(COOKIE)
+            headers = {**HEADER, "X-DoctorAI-CSRF":signed.json()["csrf"]}
+            case = reviewer.post("/v1/cases", headers=headers, json={"fixture":"demo-intake"})
+            self.assertEqual(case.status_code, 201)
+            prefix = "/v1/admin/users/test-reviewer"
+            for suffix, body in (("/status", {"active":False}), ("/revoke", {}), ("/password", {"new_password":"another-synthetic-passphrase"})):
+                self.assertEqual(reviewer.post(prefix+suffix, headers=headers, json=body).status_code, 403)
+                self.assertEqual(self.client.post(prefix+suffix, json=body).status_code, 403)
+            result = self.client.post(prefix+"/status", headers=admin_headers, json={"active":False})
+            self.assertEqual(result.status_code, 200)
+            self.assertFalse(result.json()["active"])
+            self.assertIsNone(self.accounts.session(token))
+            self.assertEqual(reviewer.get("/v1/cases").status_code, 401)
+            self.assertEqual(reviewer.post("/v1/auth/login", headers=HEADER, json=payload).status_code, 401)
+            self.assertEqual(self.client.get("/v1/cases/"+case.json()["id"]).status_code, 200)
+            self.assertEqual(self.client.post(prefix+"/status", headers=admin_headers, json={"active":True}).status_code, 200)
+            self.assertEqual(reviewer.post("/v1/auth/login", headers=HEADER, json=payload).status_code, 200)
+            self.assertEqual(self.client.post(prefix+"/revoke", headers=admin_headers).json()["revoked"], 1)
+            self.assertEqual(reviewer.get("/v1/auth/me").status_code, 401)
+            self.assertEqual(reviewer.post("/v1/auth/login", headers=HEADER, json=payload).status_code, 200)
+            replacement = "replacement-synthetic-passphrase"
+            reset = self.client.post(prefix+"/password", headers=admin_headers, json={"new_password":replacement})
+            self.assertEqual(reset.status_code, 200)
+            self.assertEqual(reviewer.get("/v1/auth/me").status_code, 401)
+            self.assertEqual(reviewer.post("/v1/auth/login", headers=HEADER, json=payload).status_code, 401)
+            self.assertEqual(reviewer.post("/v1/auth/login", headers=HEADER, json={**payload,"password":replacement}).status_code, 200)
+            events = self.client.get("/v1/admin/audit").json()
+            for action in ("account_deactivated","account_reactivated","sessions_revoked","password_reset"):
+                self.assertTrue(any(e["action"]==action and e["target"]=="test-reviewer" and e["actor"]=="account:test-admin" for e in events))
+            self.assertNotIn(replacement, str(events))
+            self.assertNotIn(PASSWORD, str(events))
+        for suffix, body in (("/status", {"active":False}), ("/revoke", {}), ("/password", {"new_password":"another-synthetic-passphrase"})):
+            self.assertEqual(self.client.post("/v1/admin/users/test-admin"+suffix, headers=admin_headers, json=body).status_code, 400)
+        self.assertEqual(self.client.get("/v1/auth/me").status_code, 200)
+
+    def test_self_password_change_requires_current_secret_and_revokes_all_sessions(self):
+        self.login("test-reviewer")
+        initial = self.client.cookies.get(COOKIE)
+        second, _ = self.accounts.login("test-reviewer", PASSWORD)
+        replacement = "self-change-synthetic-passphrase"
+        path = "/v1/auth/password"
+        self.assertEqual(self.client.post(path, headers=self.csrf, json={"current_password":"bad","new_password":replacement}).status_code, 400)
+        self.assertEqual(self.client.post(path, json={"current_password":PASSWORD,"new_password":replacement}).status_code, 403)
+        result = self.client.post(path, headers=self.csrf, json={"current_password":PASSWORD,"new_password":replacement})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertIsNone(self.accounts.session(initial))
+        self.assertIsNone(self.accounts.session(second))
+        self.assertEqual(self.client.get("/v1/auth/me").status_code, 401)
+        self.assertIsNone(self.accounts.login("test-reviewer", PASSWORD))
+        self.assertIsNotNone(self.accounts.login("test-reviewer", replacement))
+        self.assertTrue(any(e["action"]=="password_changed" and e["actor"]=="account:test-reviewer" for e in self.accounts.events()))
+        self.assertNotIn(replacement,str(self.accounts.events()))
+
+    def test_legacy_account_migration_is_idempotent(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy.db"
+            with sqlite3.connect(path) as con:
+                con.execute("""CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL,
+                    role TEXT NOT NULL, password_hash BLOB NOT NULL, salt BLOB NOT NULL, created_at TEXT NOT NULL)""")
+                con.execute("INSERT INTO users VALUES (1,'legacy','reviewer',?,?, 'old')", (b"hash", b"salt"))
+            accounts = Accounts(path)
+            self.assertTrue(accounts.users()[0]["active"])
+            accounts.set_active("legacy", False, "account:test-admin")
+            self.assertFalse(Accounts(path).users()[0]["active"])
 
     def test_bounded_throttle(self):
         limiter=LoginLimiter(limit=2,window=60)
