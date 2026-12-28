@@ -4,7 +4,7 @@ A synthetic-data healthcare workflow research prototype and AI engineering portf
 
 ## Phase 1 — foundation
 
-The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. Cases and workflow events are saved in a local SQLite database (data/doctorai.db) that survives restarts. By default the evidence workflow uses a deterministic demo selector (no LLM calls). Optional OpenAI and Google Gemini inference and LangGraph execution are configurable. Authentication and real patient intake are not implemented. Do not expose this development server publicly.
+The first milestone is a local FastAPI API and lightweight browser dashboard for predefined fictional cases, with a simulated review workflow and automated tests. Cases and workflow events are saved in a local SQLite database (data/doctorai.db) that survives restarts. By default the evidence workflow uses a deterministic demo selector (no LLM calls). Optional OpenAI and Google Gemini inference and LangGraph execution are configurable. Local authentication is enabled in v0.12.0; real patient intake is not implemented. Do not expose this development server publicly.
 
 ### Run locally (Windows PowerShell)
 
@@ -81,7 +81,37 @@ To switch back to offline mode, run `docker compose -f compose.yaml -f compose.l
 
 The `.github/workflows/ci.yml` workflow triggers on pushes to main, pull requests, and manual runs. It installs Python 3.12 dependencies, verifies LangGraph is available, runs the automated unit/API tests, all 50 offline evaluation scenarios and JavaScript syntax checks. A separate job builds and starts the Docker image, checks health, non-root execution, disabled live providers, and a fictional draft; it removes/recreates the container and verifies SQLite persisted the exact draft. The CI job uses an isolated named volume, removes it when finished, and never uses API keys or publishes an image. View the results on the GitHub Actions tab. This is continuous integration and build verification, not an automated cloud deployment.
 
-This remains a local research-only prototype. Authentication, production-grade security and clinical validation are not implemented; do not expose it publicly.
+This remains a local research-only prototype. Local account authentication is implemented; production-grade security and clinical validation are not implemented. Do not expose it publicly.
+
+## Local authentication and roles (v0.12.0)
+
+There are no default usernames or passwords and no public registration route. All reviewer pages, case APIs, source PDFs and benchmark APIs require sign-in. The health endpoint is intentionally public. Existing fictional cases and case-event history stay in the same SQLite volume. Identity tables are added idempotently; existing historical demo actors are not rewritten.
+
+### Create your first administrator (Docker)
+
+After pulling the update, rebuild and start your existing Docker Compose project (use the live overlay if you were already using Gemini):
+
+```powershell
+docker compose -f compose.yaml -f compose.live.yaml up --build -d --wait
+docker compose exec doctorai python -m app.accounts create vivek --role admin
+```
+
+For offline Docker instead, start with `docker compose up --build -d --wait` and run the same account command. The CLI prompts twice for a passphrase of 15–128 characters; entry is masked. Do not type a passphrase as a command argument. Account creation happens in the running container's persistent database, not the separate native database. Choose a unique passphrase used only for this prototype. For native Windows: from the project directory run `.\.venv\Scripts\python.exe -m app.accounts create vivek --role admin` and start using the existing launcher. If you configured a custom native DB location, use the same DOCTORAI_DB_PATH for the CLI as for the app.
+
+Open the project at the host port you configured (8000 by default; 8001 if you changed Compose to avoid a conflict). Sign in with your new account. The sidebar shows the signed-in user and a sign-out button. An administrator can open **Account administration** to create reviewer accounts and inspect the last 200 authentication events. Usernames are unique, lowercase and cannot be renamed or deleted through the UI. If you lose a passphrase, create a new administrator with a distinct username via the local CLI; password reset and account deactivation are not yet implemented.
+
+| Permission | Administrator | Reviewer |
+| --- | --- | --- |
+| Fictional cases, simulated intake and review | Yes | Yes |
+| Verified PDF and draft workflows | Yes | Yes |
+| Offline and optional live benchmarks | Yes | No |
+| Create/list accounts and view authentication audit | Yes | No |
+
+Session cookies are HttpOnly and SameSite=Strict, contain random opaque tokens (only their SHA-256 fingerprints are stored), expire after eight hours, and are revoked on logout. Passwords are salted and hashed using scrypt. State-changing API calls require the session CSRF token and a custom same-origin request header. The login page uses a separate custom header; login attempts are locally throttled. The UI sends headers automatically. For a direct API client, sign in with `POST /v1/auth/login` and header `X-DoctorAI-Request: 1`, retain the response cookie, and send `X-DoctorAI-CSRF` from the login or `GET /v1/auth/me` response for writes. The Swagger page can inspect the schema; use the application UI or a CSRF-aware HTTP client for writes.
+
+New case-creation and review history records show the authenticated account (e.g. account:vivek); login, logout, failed login and account creation are recorded separately. These are local SQLite audit records, not tamper-proof logs or a complete clinical access audit. Reviewers share the fictional case queue; no per-patient data segregation, password reset, MFA, distributed rate limiter, or production TLS is implemented. Cookies use Secure on HTTPS, but the localhost development server uses HTTP. Keep Docker port bindings on 127.0.0.1 and never deploy this service publicly. Read [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) and [CSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) for the security principles.
+
+The CLI account command is intentionally interactive; the CI container receives an ephemeral masked synthetic passphrase via stdin, signs in, checks anonymous denial, verifies a user-linked case and draft, then recreates its isolated container and signs in again to verify persistence. Feature-specific unit tests use an explicit test-only application factory bypass; the default application never disables authentication via environment settings.
 
 ## Local storage (v0.3.0)
 

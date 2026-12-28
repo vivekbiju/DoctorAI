@@ -48,6 +48,9 @@ jobs:
           node --check app/web/dashboard.js
           node --check app/web/intake.js
           node --check app/web/benchmark.js
+          node --check app/web/auth.js
+          node --check app/web/login.js
+          node --check app/web/admin.js
 
   container:
     name: Docker build and persistence smoke test
@@ -62,6 +65,12 @@ jobs:
           persist-credentials: false
       - name: Start isolated offline container
         run: docker compose up --build -d --wait --wait-timeout 120
+      - name: Provision ephemeral CI administrator
+        run: |
+          password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$password"
+          echo "DOCTORAI_CI_PASSWORD=$password" >> "$GITHUB_ENV"
+          printf '%s\n' "$password" | docker compose exec -T doctorai python -m app.accounts create ci-admin --role admin --password-stdin
       - name: Verify non-root process and run synthetic workflow
         run: |
           test "$(docker compose exec -T doctorai id -u)" = "10001"

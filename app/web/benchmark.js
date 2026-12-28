@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 let enabled = false, running = false, latest = null, offlineLatest = null;
 async function request(path, options) {
-  const response = await fetch(path, options);
+  const response = await window.doctorFetch(path, options);
   const data = await response.json();
   if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request failed.");
   return data;

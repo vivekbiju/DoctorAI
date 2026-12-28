@@ -26,17 +26,17 @@ class CaseAlreadyReviewed(Exception):
 
 
 class CaseStore(Protocol):
-    def create(self, fixture: Fixture) -> Case: ...
+    def create(self, fixture: Fixture, actor: str = 'demo-system') -> Case: ...
     def list(self) -> list[Case]: ...
     def get(self, case_id: UUID) -> Case: ...
-    def review(self, case_id: UUID, decision: Decision) -> Case: ...
+    def review(self, case_id: UUID, decision: Decision, actor: str = 'simulated-reviewer') -> Case: ...
     def get_draft(self, case_id: UUID) -> Draft | None: ...
     def save_draft(self, case_id: UUID, draft: Draft) -> Draft: ...
     def get_report(self, case_id: UUID) -> Report | None: ...
     def create_report(self, case_id: UUID) -> Report: ...
     def get_report_pdf(self, case_id: UUID) -> bytes: ...
     def verify_observation(self, case_id: UUID, observation_id: str, decision: str) -> Report: ...
-    def create_interview(self) -> Interview: ...
+    def create_interview(self, actor: str = 'demo-interview') -> Interview: ...
     def get_interview(self, case_id: UUID) -> Interview | None: ...
     def answer_interview(self, case_id: UUID, reply: InterviewReply) -> Interview: ...
 
@@ -155,14 +155,14 @@ class SQLiteCaseStore:
             raise CaseNotFound
         return self._case(conn, row)
 
-    def create(self, fixture: Fixture) -> Case:
+    def create(self, fixture: Fixture, actor: str = 'demo-system') -> Case:
         case_id = uuid4()
         with self._write() as conn:
             conn.execute(
                 "INSERT INTO cases(id,fixture,status,summary,created_at) VALUES (?,?,?,?,?)",
                 (str(case_id), fixture.value, Status.PENDING.value, FIXTURES[fixture], now()),
             )
-            self._event(conn, str(case_id), EventType.CREATED, "demo-system")
+            self._event(conn, str(case_id), EventType.CREATED, actor)
             return self._get(conn, case_id)
 
     def list(self) -> list[Case]:
@@ -174,7 +174,7 @@ class SQLiteCaseStore:
         with self._read() as conn:
             return self._get(conn, case_id)
 
-    def review(self, case_id: UUID, decision: Decision) -> Case:
+    def review(self, case_id: UUID, decision: Decision, actor: str = 'simulated-reviewer') -> Case:
         with self._write() as conn:
             case = self._get(conn, case_id)
             if case.status != Status.PENDING:
@@ -191,7 +191,7 @@ class SQLiteCaseStore:
             status = Status.REVIEWED if decision == Decision.ACCEPT else Status.REJECTED
             event = EventType.ACCEPTED if decision == Decision.ACCEPT else EventType.REJECTED
             conn.execute("UPDATE cases SET status=? WHERE id=?", (status.value, str(case_id)))
-            self._event(conn, str(case_id), event, "simulated-reviewer")
+            self._event(conn, str(case_id), event, actor)
             return self._get(conn, case_id)
 
     def get_draft(self, case_id: UUID) -> Draft | None:
@@ -280,13 +280,13 @@ class SQLiteCaseStore:
         row = conn.execute("SELECT interview_json FROM case_interviews WHERE case_id=?", (str(case_id),)).fetchone()
         return Interview.model_validate_json(row["interview_json"]) if row else None
 
-    def create_interview(self) -> Interview:
+    def create_interview(self, actor: str = 'demo-interview') -> Interview:
         case_id = uuid4()
         interview = build_interview(case_id, [])
         with self._write() as conn:
             conn.execute("INSERT INTO cases(id,fixture,status,summary,created_at) VALUES (?,?,?,?,?)",
                          (str(case_id),Fixture.INTAKE.value,Status.PENDING.value,"Fictional guided interview. Only predefined selections are recorded.",now()))
-            self._event(conn,str(case_id),EventType.CREATED,"demo-interview")
+            self._event(conn,str(case_id),EventType.CREATED,actor)
             conn.execute("INSERT INTO case_interviews(case_id,interview_json) VALUES (?,?)",
                          (str(case_id),interview.model_dump_json()))
             return interview

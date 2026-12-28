@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DoctorAI | Account administration</title><link rel="stylesheet" href="/assets/styles.css"><script src="/assets/auth.js" defer></script><script src="/assets/admin.js" defer></script></head>
+<body><a class="skip" href="#main">Skip to administration</a><div class="shell">
+<aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
+<nav aria-label="Workspace"><a href="/">Review workspace</a><a href="/intake">Patient simulator</a><a href="/benchmark">Model comparison</a><a href="/docs">API documentation ↗</a><a class="nav-current" href="/admin" aria-current="page">Account administration</a></nav>
+<div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div></aside>
+<main id="main"><header class="top"><div><h1>Account administration</h1><p>Manage local research users and inspect authentication activity.</p></div></header>
+<section class="panel bench-panel"><div class="panel-head"><div><h2>Create a local account</h2><p>Administrators manage accounts and benchmarks. Reviewers handle fictional cases.</p></div></div>
+<form id="create-user" class="auth-form admin-form">
+<label for="username">Username</label><input id="username" name="username" required minlength="3" maxlength="32" autocomplete="off">
+<label for="password">New passphrase (15–128 characters)</label><input id="password" name="password" type="password" required minlength="15" maxlength="128" autocomplete="new-password">
+<label for="role">Role</label><select id="role" name="role"><option value="reviewer">Reviewer</option><option value="admin">Administrator</option></select>
+<button class="primary" type="submit" id="create-button">Create account</button>
+</form><p id="admin-status" role="status" aria-live="polite"></p></section>
+<section class="panel bench-panel"><h2>Local accounts</h2><div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Username</th><th>Role</th><th>Created</th></tr></thead><tbody id="users"></tbody></table></div></section>
+<section class="panel bench-panel"><div class="panel-head"><div><h2>Authentication activity</h2><p>Most recent 200 account and login events. Case-review actors appear in the review workspace.</p></div><button class="secondary" id="refresh" type="button">Refresh</button></div>
+<div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead><tbody id="audit"></tbody></table></div></section>
+</main></div></body></html>

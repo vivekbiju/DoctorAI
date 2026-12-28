@@ -1,12 +1,18 @@
 """Local-only synthetic workflow demo. No real patient intake."""
 import os
+import hmac
 from threading import Lock
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, JSONResponse, RedirectResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from app.accounts import Accounts, AccountError, Login, CreateAccount, LoginLimiter, COOKIE, SESSION_SECONDS
 from fastapi.staticfiles import StaticFiles
 
 from app.models import Case, CreateCase, Review, Status, Fixture
@@ -22,21 +28,113 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "doctorai.db"
 
 
-def create_app(database_path: Path | None = None, workflow: Workflow | None = None) -> FastAPI:
+def create_app(database_path: Path | None = None, workflow: Workflow | None = None, *, auth_required: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         path = database_path if database_path is not None else Path(os.environ.get("DOCTORAI_DB_PATH", str(DEFAULT_DB)))
         application.state.store = SQLiteCaseStore(path)
         application.state.workflow = workflow if workflow is not None else configured_workflow()
         application.state.benchmark_lock = Lock()
+        application.state.accounts = Accounts(path)
+        application.state.login_limiter = LoginLimiter()
         yield
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.11.0",
+        version="0.12.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
+
+    if auth_required:
+        application.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @application.middleware("http")
+    async def access_control(request: Request, call_next):
+        path = request.url.path
+        api = path.startswith("/v1/")
+        public = path in ("/health", "/login", "/v1/auth/login") or path.startswith("/assets/")
+        if auth_required:
+            # Fail closed for protected routes, including the PDF and API docs.
+            session = await run_in_threadpool(request.app.state.accounts.session, request.cookies.get(COOKIE)) if not public else None
+            request.state.user = session
+            if not public and not session:
+                return JSONResponse({"detail":"Sign in required."}, status_code=401, headers={"Cache-Control":"no-store"}) if api else RedirectResponse("/login", status_code=303)
+            admin = (path in ("/admin", "/benchmark") or path.startswith(("/v1/admin/", "/v1/benchmark", "/v1/evaluation")))
+            if admin and not public and session["role"] != "admin":
+                return JSONResponse({"detail":"Administrator access required."}, status_code=403, headers={"Cache-Control":"no-store"}) if api else RedirectResponse("/", status_code=303)
+            if request.method not in ("GET", "HEAD", "OPTIONS") and (not public or path == "/v1/auth/login"):
+                origin = request.headers.get("origin")
+                expected = f"{request.url.scheme}://{request.url.netloc}"
+                if (origin and origin != expected) or request.headers.get("x-doctorai-request") != "1":
+                    return JSONResponse({"detail":"Request origin or CSRF protection failed."}, status_code=403)
+                if session and not hmac.compare_digest(request.headers.get("x-doctorai-csrf", "").encode(), session["csrf"].encode()):
+                    return JSONResponse({"detail":"Invalid session CSRF token."}, status_code=403)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if auth_required and not path.startswith("/assets/"):
+            response.headers["Cache-Control"] = "no-store"
+        if path not in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+            response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        return response
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith(("/v1/auth/", "/v1/admin/")):
+            return JSONResponse({"detail":"Invalid account request."}, status_code=422)
+        return await request_validation_exception_handler(request, exc)
+
+    def actor(request: Request, fallback: str) -> str:
+        user = getattr(request.state, "user", None)
+        return "account:" + user["username"] if user else fallback
+
+    @application.get("/login", include_in_schema=False)
+    def login_page():
+        return FileResponse(WEB_DIR / "login.html")
+
+    @application.post("/v1/auth/login")
+    def login(payload: Login, request: Request, response: Response):
+        if not request.app.state.login_limiter.allow():
+            raise HTTPException(429, "Too many login attempts. Wait one minute.", headers={"Retry-After":"60"})
+        result = request.app.state.accounts.login(payload.username, payload.password.get_secret_value(), request.cookies.get(COOKIE))
+        if result is None:
+            raise HTTPException(401, "Invalid username or passphrase.")
+        token, user = result
+        response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict", secure=request.url.scheme == "https", path="/")
+        return user
+
+    @application.get("/v1/auth/me")
+    def me(request: Request):
+        return getattr(request.state, "user", None) or {"username":"test-only","role":"admin","csrf":""}
+
+    @application.post("/v1/auth/logout")
+    def logout(request: Request, response: Response):
+        user = getattr(request.state, "user", None)
+        if user:
+            request.app.state.accounts.logout(request.cookies[COOKIE], user["username"])
+        response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
+        return {"status":"signed out"}
+
+    @application.get("/admin", include_in_schema=False)
+    def admin_page():
+        return FileResponse(WEB_DIR / "admin.html")
+
+    @application.get("/v1/admin/users")
+    def list_accounts(request: Request):
+        return request.app.state.accounts.users()
+
+    @application.post("/v1/admin/users", status_code=201)
+    def create_account(payload: CreateAccount, request: Request):
+        try:
+            return request.app.state.accounts.create(payload.username, payload.password.get_secret_value(), payload.role, actor(request, "test-only"))
+        except AccountError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @application.get("/v1/admin/audit")
+    def auth_audit(request: Request):
+        return request.app.state.accounts.events()
 
     def store(request: Request) -> CaseStore:
         return request.app.state.store
@@ -78,7 +176,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     @application.post("/v1/cases", response_model=Case, status_code=201)
     def create_case(payload: CreateCase, request: Request):
-        return store(request).create(payload.fixture)
+        return store(request).create(payload.fixture, actor(request, "demo-system"))
 
     @application.get("/v1/cases", response_model=list[Case])
     def list_cases(request: Request):
@@ -94,7 +192,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
     @application.post("/v1/cases/{case_id}/review", response_model=Case)
     def review_case(case_id: UUID, payload: Review, request: Request):
         try:
-            return store(request).review(case_id, payload.decision)
+            return store(request).review(case_id, payload.decision, actor(request, "simulated-reviewer"))
         except CaseNotFound:
             raise HTTPException(status_code=404, detail="Unknown case") from None
         except CaseAlreadyReviewed:
@@ -181,7 +279,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     @application.post("/v1/interviews", response_model=Interview, status_code=201)
     def start_interview(payload: StartInterview, request: Request):
-        return store(request).create_interview()
+        return store(request).create_interview(actor(request, "demo-interview"))
 
     @application.get("/v1/cases/{case_id}/interview", response_model=Interview | None)
     def get_interview(case_id: UUID, request: Request):

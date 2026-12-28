@@ -2,7 +2,11 @@ import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from fastapi.testclient import TestClient
-from app.main import create_app
+from app.main import create_app as _create_app
+
+def create_app(*args, **kwargs):
+    return _create_app(*args, auth_required=False, **kwargs)
+
 from app.workflow import DemoSelector, Workflow
 
 

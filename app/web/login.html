@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DoctorAI | Sign in</title><link rel="stylesheet" href="/assets/styles.css"><script src="/assets/login.js" defer></script></head>
+<body><main class="login-layout"><section class="login-card">
+<div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
+<h1>Sign in to DoctorAI</h1><p>Use your local administrator or reviewer account.</p>
+<form id="login-form" class="auth-form">
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="32" autofocus>
+<label for="password">Passphrase</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+<button class="primary" id="sign-in" type="submit">Sign in</button>
+<p id="login-error" class="feedback" role="alert" hidden></p>
+</form>
+<p class="muted">First time? Create your administrator account using the local terminal. See the project README for account setup.</p>
+<div class="notice"><strong>Synthetic data only</strong><span>Not for diagnosis, treatment or real patient care.</span></div>
+</section></main></body></html>

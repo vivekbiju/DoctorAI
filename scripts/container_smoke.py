@@ -1,20 +1,34 @@
 """CI-only HTTP smoke check against a fresh local Docker Compose project."""
 import argparse
 import json
+import os
+from http.cookiejar import CookieJar
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPCookieProcessor, urlopen
+from urllib.error import HTTPError
 
 BASE = "http://127.0.0.1:8000"
+OPENER = build_opener(HTTPCookieProcessor(CookieJar()))
+CSRF = ""
 
 
 def get_json(path: str, payload: dict | None = None) -> dict:
     body = json.dumps(payload).encode() if payload is not None else None
-    request = Request(BASE + path, data=body, headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=30) as response:
+    request = Request(BASE + path, data=body, headers={"Content-Type": "application/json", "X-DoctorAI-Request":"1", "X-DoctorAI-CSRF": CSRF})
+    with OPENER.open(request, timeout=30) as response:
         return json.load(response)
 
 
 def check_service() -> None:
+    global CSRF
+    try:
+        urlopen(BASE + "/v1/cases", timeout=5)
+        raise AssertionError("Unauthenticated case access was allowed.")
+    except HTTPError as exc:
+        assert exc.code == 401
+    account = get_json("/v1/auth/login", {"username":"ci-admin", "password":os.environ["DOCTORAI_CI_PASSWORD"]})
+    assert account["role"] == "admin"
+    CSRF = account["csrf"]
     health = get_json("/health")
     assert health["status"] == "ok"
     assert health["clinical_use"] is False
@@ -29,6 +43,7 @@ def create(state_file: Path) -> None:
     check_service()
     case = get_json("/v1/cases", {"fixture": "demo-intake"})
     assert case["fixture"] == "demo-intake"
+    assert case["events"][0]["actor"] == "account:ci-admin"
     draft = get_json(f"/v1/cases/{case['id']}/draft", {})
     assert draft["model_mode"] == "demo"
     assert draft["engine"] == "langgraph"

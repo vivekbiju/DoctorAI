@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 let interview = null, busy = false;
 async function request(path, options = {}) {
-  const response = await fetch(path, {headers:{"Content-Type":"application/json"}, ...options});
+  const response = await window.doctorFetch(path, {headers:{"Content-Type":"application/json"}, ...options});
   if (!response.ok) {
     let detail;
     try { detail = (await response.json()).detail; } catch (_) {}

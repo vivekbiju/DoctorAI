@@ -9,7 +9,11 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.benchmark import comparison, estimate
-from app.main import create_app
+from app.main import create_app as _create_app
+
+def create_app(*args, **kwargs):
+    return _create_app(*args, auth_required=False, **kwargs)
+
 from app.models import Fixture
 from app.workflow import DemoSelector, GeminiSelector, OpenAISelector, Workflow, WorkflowError, ProviderError
 
