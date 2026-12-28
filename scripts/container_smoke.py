@@ -51,7 +51,13 @@ def create(state_file: Path) -> None:
     assert set(e["id"] for e in draft["evidence"]) == {"DOC-01", "DOC-03"}
     evaluation = get_json("/v1/evaluation/offline", {})
     assert evaluation["total"] == evaluation["passed"] == 50
-    state_file.write_text(json.dumps({"case_id": case["id"], "draft": draft}), encoding="utf-8")
+    metrics = get_json("/v1/observability")
+    assert metrics["providers"]["attempts"] == 0
+    assert metrics["providers"]["estimated_usd"] is None
+    assert any(r["route"] == "/v1/cases/{case_id}/draft" for r in metrics["api"]["routes"])
+    assert case["id"] not in json.dumps(metrics)
+    assert get_json("/v1/observability")["api"]["requests"] == metrics["api"]["requests"]
+    state_file.write_text(json.dumps({"case_id": case["id"], "draft": draft, "metrics_started_at": metrics["started_at"]}), encoding="utf-8")
     print("Container health, offline workflow and 50 evaluation scenarios passed.")
 
 
@@ -61,7 +67,10 @@ def verify(state_file: Path) -> None:
     case = get_json(f"/v1/cases/{state['case_id']}")
     assert case["fixture"] == "demo-intake"
     assert get_json(f"/v1/cases/{case['id']}/draft") == state["draft"]
-    print("Container recreated; SQLite case and draft persisted.")
+    metrics = get_json("/v1/observability")
+    assert metrics["started_at"] != state["metrics_started_at"]
+    assert metrics["providers"]["attempts"] == 0
+    print("Container recreated; SQLite case and draft persisted; process metrics reset.")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Local-only synthetic workflow demo. No real patient intake."""
 import os
 import hmac
+from time import perf_counter
 from threading import Lock
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +20,7 @@ from app.models import Case, CreateCase, Review, Status, Fixture
 from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
 from app.workflow import Draft, Workflow, WorkflowError, ProviderError, configured_workflow, configured_selectors
 from app.benchmark import BenchmarkRequest, comparison, PRICING_AS_OF
+from app.observability import Metrics, ObservedSelector
 from app.evaluation import offline_evaluation, DATASET_VERSION
 from app.interview import (Interview, StartInterview, InterviewReply, InterviewUnavailable, InterviewConflict, InvalidChoice, InterviewIncomplete)
 from app.reports import (Report, VerifyObservation, ReportUnavailable, ObservationNotFound,
@@ -33,7 +35,10 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
     async def lifespan(application: FastAPI):
         path = database_path if database_path is not None else Path(os.environ.get("DOCTORAI_DB_PATH", str(DEFAULT_DB)))
         application.state.store = SQLiteCaseStore(path)
-        application.state.workflow = workflow if workflow is not None else configured_workflow()
+        active = workflow if workflow is not None else configured_workflow()
+        application.state.metrics = Metrics()
+        application.state.workflow = (Workflow(ObservedSelector(active.selector, application.state.metrics, "draft"), active.engine)
+                                      if active.selector.mode in ("openai", "gemini") else active)
         application.state.benchmark_lock = Lock()
         application.state.accounts = Accounts(path)
         application.state.login_limiter = LoginLimiter()
@@ -41,7 +46,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.13.0",
+        version="0.14.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -60,7 +65,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             request.state.user = session
             if not public and not session:
                 return JSONResponse({"detail":"Sign in required."}, status_code=401, headers={"Cache-Control":"no-store"}) if api else RedirectResponse("/login", status_code=303)
-            admin = (path in ("/admin", "/benchmark") or path.startswith(("/v1/admin/", "/v1/benchmark", "/v1/evaluation")))
+            admin = (path in ("/admin", "/benchmark", "/observability") or path.startswith(("/v1/admin/", "/v1/benchmark", "/v1/evaluation", "/v1/observability")))
             if admin and not public and session["role"] != "admin":
                 return JSONResponse({"detail":"Administrator access required."}, status_code=403, headers={"Cache-Control":"no-store"}) if api else RedirectResponse("/", status_code=303)
             if request.method not in ("GET", "HEAD", "OPTIONS") and (not public or path == "/v1/auth/login"):
@@ -81,6 +86,22 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         if path not in ("/docs", "/redoc", "/docs/oauth2-redirect"):
             response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         return response
+
+    @application.middleware("http")
+    async def observe_requests(request: Request, call_next):
+        # Monitor API calls only, excluding dashboard polling and health probes.
+        if not request.url.path.startswith("/v1/") or request.url.path.startswith("/v1/observability"):
+            return await call_next(request)
+        start = perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            # Use the registered route template, never raw path/query/parameters.
+            route = getattr(request.scope.get("route"), "path", None) or "unmatched_or_blocked"
+            request.app.state.metrics.api(request.method, route, status, round((perf_counter() - start) * 1000))
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
@@ -181,6 +202,18 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
     def store(request: Request) -> CaseStore:
         return request.app.state.store
 
+    @application.get("/observability", include_in_schema=False)
+    def observability_page():
+        return FileResponse(WEB_DIR / "observability.html")
+
+    @application.get("/v1/observability")
+    def observability(request: Request):
+        metrics = request.app.state.metrics.snapshot()
+        active = request.app.state.workflow
+        return {**metrics, "system": {"status": "ok", "version": application.version,
+                    "storage": "sqlite", "workflow_engine": active.engine, "model_mode": active.selector.mode,
+                    "synthetic_only": True}}
+
     @application.get("/health")
     def health(request: Request):
         active = request.app.state.workflow
@@ -207,7 +240,9 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         if not guard.acquire(blocking=False):
             raise HTTPException(status_code=409, detail="A benchmark is already running.")
         try:
-            return comparison(selectors, payload.repeats, payload.providers, payload.suite)
+            observed = {name: ObservedSelector(selector, request.app.state.metrics, "benchmark")
+                        for name, selector in selectors.items()}
+            return comparison(observed, payload.repeats, payload.providers, payload.suite)
         finally:
             guard.release()
 

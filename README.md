@@ -113,6 +113,17 @@ New case-creation and review history records show the authenticated account (e.g
 
 The CLI account command is intentionally interactive; the CI container receives an ephemeral masked synthetic passphrase via stdin, signs in, checks anonymous denial, verifies a user-linked case and draft, then recreates its isolated container and signs in again to verify persistence. Feature-specific unit tests use an explicit test-only application factory bypass; the default application never disables authentication via environment settings.
 
+## Local observability (v0.14.0)
+
+Sign in as an administrator and open **Observability** from the sidebar (or `/observability`). Reviewers cannot access the page or `GET /v1/observability`. Refresh metrics manually; no external requests are made by the dashboard.
+
+- **Runtime:** app version, storage, workflow engine, model mode and process uptime. This is local application status, not a dependency or provider connectivity check.
+- **HTTP telemetry:** most recent 1,000 API requests, count since startup, average and nearest-rank p95 time until response headers, 4xx/5xx counts, route breakdown and last 20 requests. Health checks, static assets, page navigation and monitoring requests are excluded. Denials before route resolution use a fixed placeholder. HTTP 4xx includes intentional validation and security rejections.
+- **Provider telemetry:** most recent 500 live selector attempts (drafts and opted-in benchmark calls), success/failure, mean/p95 selector duration, token totals and coverage, and estimated cost where configured pricing and usage are known. A parsed selection is not a successful independent evidence gate. Cached drafts, demo and offline evaluations do not add live attempts. Missing usage is unavailable, never assumed zero. Estimates use the existing benchmark pricing snapshot, not billing records.
+- **Structured logs:** API and selector events produce JSON payloads under the `doctorai_metric` log prefix. No request/response bodies, credentials, raw paths/query strings, patient/case IDs, usernames, raw provider errors or provider response IDs are included in these metrics. Docker and the supplied native launcher disable ordinary Uvicorn access logs; application exception logs are separate. Use `docker compose logs --tail 100 doctorai` to inspect local logs. Configure bounded log retention outside the app for longer-running installs.
+
+Telemetry is bounded, in memory, per application process and resets on container or native server restart. It is not a persistent monitoring system, distributed tracing, clinical evaluation, or production monitoring stack; account audit records and case history remain in SQLite. No new dependencies, API keys, or environment settings are needed.
+
 ## Local storage (v0.3.0)
 
 SQLite is included with Python, so no database installation is needed. Tables:

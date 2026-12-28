@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DoctorAI | Observability</title><link rel="stylesheet" href="/assets/styles.css?v=0.14.0"><script src="/assets/auth.js?v=0.14.0" defer></script><script src="/assets/observability.js?v=0.14.0" defer></script></head>
+<body><a class="skip" href="#main">Skip to observability</a><div class="shell">
+<aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true">+</span><div>DoctorAI<small>Research prototype</small></div></div>
+<nav aria-label="Workspace"><a href="/">Review workspace</a><a href="/intake">Patient simulator</a><a href="/benchmark">Model comparison</a><a href="/docs">API documentation ↗</a><a href="/observability" class="nav-current" aria-current="page">Observability</a></nav>
+<div class="side-note"><strong>Synthetic data only</strong><p>Not for diagnosis, treatment or real patient care.</p></div></aside>
+<main id="main">
+<header class="top"><div><h1>Observability</h1><p>Monitor local API performance and live provider activity.</p></div><span class="connection" id="system-status" role="status">Checking…</span></header>
+<div class="notice"><strong>Local session metrics</strong><span>Bounded in-memory measurements reset on application restart. Refreshing this page does not call an LLM.</span></div>
+<section class="panel bench-panel">
+<div class="panel-head"><div><h2>Runtime</h2><p id="runtime">Loading runtime…</p><p id="updated"></p></div><button class="secondary" id="refresh">Refresh metrics</button></div>
+<p id="monitor-error" role="alert" hidden></p>
+</section>
+<section aria-labelledby="api-heading"><div class="panel-head"><div><h2 id="api-heading">API requests</h2><p id="api-window">Most recent API requests; excluding health probes and monitoring.</p></div></div>
+<div class="stats monitor-stats">
+<article><span>Requests in window</span><strong id="api-count">—</strong><small id="api-total">—</small></article>
+<article><span>Mean latency</span><strong id="api-mean">—</strong><small>Response headers ready</small></article>
+<article><span>95th percentile latency</span><strong id="api-p95">—</strong><small>Nearest-rank percentile</small></article>
+<article><span>Client errors (4xx)</span><strong id="api-client">—</strong><small>Includes expected rejections</small></article>
+<article><span>Server errors (5xx)</span><strong id="api-server">—</strong><small id="api-error-rate">—</small></article>
+</div></section>
+<section class="panel bench-panel"><h2>API endpoint breakdown</h2><p>Route templates only; no case identifiers, request bodies or query strings.</p>
+<div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Method / route</th><th>Requests</th><th>4xx</th><th>5xx</th><th>Mean</th><th>p95</th></tr></thead><tbody id="routes"></tbody></table></div></section>
+<section class="panel bench-panel"><div class="panel-head"><div><h2>Live provider activity</h2><p id="provider-window">Counts actual selector attempts from draft generation and live benchmarks, not offline evaluations or cached drafts.</p></div></div>
+<div class="stats monitor-stats">
+<article><span>Live attempts</span><strong id="provider-count">—</strong><small id="provider-total">—</small></article>
+<article><span>Selection responses</span><strong id="provider-success">—</strong><small>Not independent gate passes</small></article>
+<article><span>Selection failures</span><strong id="provider-fail">—</strong><small>Provider or internal errors</small></article>
+<article><span>Recorded input tokens</span><strong id="input">—</strong><small id="input-cover">—</small></article>
+<article><span>Recorded output tokens</span><strong id="output">—</strong><small id="output-cover">—</small></article>
+<article><span>Estimated measured cost</span><strong id="cost">—</strong><small id="cost-cover">—</small></article>
+</div>
+<div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Provider / source</th><th>Attempts</th><th>Failures</th><th>Mean / p95</th><th>Input / output tokens</th><th>Est. USD</th></tr></thead><tbody id="providers"></tbody></table></div>
+<p class="muted" id="pricing">Estimates exclude unreported usage, free tiers, discounts and taxes. Missing values are unavailable, not zero.</p>
+</section>
+<section class="panel bench-panel"><h2>Recent API requests</h2><div class="bench-table-wrap"><table class="bench-table"><thead><tr><th>Time</th><th>Method / route</th><th>Status</th><th>Latency</th></tr></thead><tbody id="recent"></tbody></table></div></section>
+</main></div></body></html>

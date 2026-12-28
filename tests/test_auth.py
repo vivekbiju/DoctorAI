@@ -138,16 +138,16 @@ class AuthTests(unittest.TestCase):
         self.login()
         for path, script in (("/", "dashboard.js"), ("/intake", "intake.js"),
                              ("/benchmark", "benchmark.js"), ("/admin", "admin.js"),
-                             ("/login", "login.js"), ("/account", "account.js")):
+                             ("/login", "login.js"), ("/account", "account.js"), ("/observability", "observability.js")):
             page = self.client.get(path)
             self.assertEqual(page.status_code, 200)
-            self.assertIn(f"/assets/{script}?v=0.13.0", page.text)
+            self.assertIn(f"/assets/{script}?v=0.14.0", page.text)
             self.assertEqual(page.headers["cache-control"], "no-store")
-            asset = self.client.get(f"/assets/{script}?v=0.13.0")
+            asset = self.client.get(f"/assets/{script}?v=0.14.0")
             self.assertEqual(asset.status_code, 200)
             self.assertEqual(asset.headers["cache-control"], "no-store")
-        self.assertIn("window.doctorFetch", self.client.get("/assets/intake.js?v=0.13.0").text)
-        self.assertEqual(self.client.get("/assets/auth.js?v=0.13.0").headers["cache-control"], "no-store")
+        self.assertIn("window.doctorFetch", self.client.get("/assets/intake.js?v=0.14.0").text)
+        self.assertEqual(self.client.get("/assets/auth.js?v=0.14.0").headers["cache-control"], "no-store")
 
     def test_reviewer_lifecycle_revokes_sessions_and_preserves_history(self):
         self.login()

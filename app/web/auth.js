@@ -25,7 +25,13 @@
     if (nav && user.role === "admin" && !nav.querySelector('a[href="/admin"]')) {
       const link = document.createElement("a"); link.href = "/admin"; link.textContent = "Account administration"; nav.append(link);
     }
-    if (nav && user.role !== "admin") nav.querySelector('a[href="/benchmark"]')?.remove();
+    if (nav && user.role === "admin" && !nav.querySelector('a[href="/observability"]')) {
+      const link = document.createElement("a"); link.href = "/observability"; link.textContent = "Observability"; nav.append(link);
+    }
+    if (nav && user.role !== "admin") {
+      nav.querySelector('a[href="/benchmark"]')?.remove();
+      nav.querySelector('a[href="/observability"]')?.remove();
+    }
     const box = document.createElement("div"); box.className = "account-box";
     const name = document.createElement("strong"); name.textContent = user.username;
     const role = document.createElement("span"); role.textContent = user.role === "admin" ? "Administrator" : "Reviewer";

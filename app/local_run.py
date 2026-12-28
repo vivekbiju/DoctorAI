@@ -16,7 +16,7 @@ def load_local_settings(path: Path = ROOT / ".env") -> None:
 
 def main() -> None:
     load_local_settings()
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True,
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True, access_log=False,
                 reload_dirs=[str(ROOT / "app")])
 
 

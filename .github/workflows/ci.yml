@@ -51,6 +51,8 @@ jobs:
           node --check app/web/auth.js
           node --check app/web/login.js
           node --check app/web/admin.js
+          node --check app/web/account.js
+          node --check app/web/observability.js
 
   container:
     name: Docker build and persistence smoke test
