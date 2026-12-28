@@ -116,6 +116,39 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.client.get("/health",headers={"Host":"evil.invalid"}).status_code,400)
         self.assertEqual(self.client.post("/v1/auth/login",headers={**HEADER,"Origin":"http://127.0.0.1"},json=payload).status_code,200)
 
+    def test_interview_from_docker_mapped_port(self):
+        with TestClient(self.app, base_url="http://127.0.0.1:8001") as client:
+            origin = {"Origin": "http://127.0.0.1:8001"}
+            login = client.post("/v1/auth/login", headers={**HEADER, **origin},
+                                json={"username":"test-admin","password":PASSWORD})
+            self.assertEqual(login.status_code, 200, login.text)
+            headers = {**HEADER, **origin, "X-DoctorAI-CSRF":login.json()["csrf"]}
+            self.assertEqual(client.post("/v1/interviews", json={}, headers=origin).status_code, 403)
+            self.assertEqual(client.post("/v1/interviews", json={}, headers={**headers, "Origin":"http://127.0.0.1:8000"}).status_code, 403)
+            self.assertEqual(client.post("/v1/interviews", json={}, headers={**headers, "X-DoctorAI-CSRF":"wrong"}).status_code, 403)
+            result = client.post("/v1/interviews", json={}, headers=headers)
+            self.assertEqual(result.status_code, 201, result.text)
+            interview = result.json()
+            question = interview["next_question"]
+            reply = client.post(f"/v1/cases/{interview['case_id']}/interview/reply",
+                                json={"question_id":question["id"],"option_id":question["choices"][0]["id"]}, headers=headers)
+            self.assertEqual(reply.status_code, 200, reply.text)
+
+    def test_auth_assets_are_versioned_and_not_cached(self):
+        self.login()
+        for path, script in (("/", "dashboard.js"), ("/intake", "intake.js"),
+                             ("/benchmark", "benchmark.js"), ("/admin", "admin.js"),
+                             ("/login", "login.js")):
+            page = self.client.get(path)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(f"/assets/{script}?v=0.12.1", page.text)
+            self.assertEqual(page.headers["cache-control"], "no-store")
+            asset = self.client.get(f"/assets/{script}?v=0.12.1")
+            self.assertEqual(asset.status_code, 200)
+            self.assertEqual(asset.headers["cache-control"], "no-store")
+        self.assertIn("window.doctorFetch", self.client.get("/assets/intake.js?v=0.12.1").text)
+        self.assertEqual(self.client.get("/assets/auth.js?v=0.12.1").headers["cache-control"], "no-store")
+
     def test_bounded_throttle(self):
         limiter=LoginLimiter(limit=2,window=60)
         self.assertTrue(limiter.allow())

@@ -41,7 +41,7 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.12.0",
+        version="0.12.1",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -66,15 +66,17 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
             if request.method not in ("GET", "HEAD", "OPTIONS") and (not public or path == "/v1/auth/login"):
                 origin = request.headers.get("origin")
                 expected = f"{request.url.scheme}://{request.url.netloc}"
-                if (origin and origin != expected) or request.headers.get("x-doctorai-request") != "1":
-                    return JSONResponse({"detail":"Request origin or CSRF protection failed."}, status_code=403)
+                if origin and origin != expected:
+                    return JSONResponse({"detail":"Request origin does not match DoctorAI. Open the app at its local address and reload."}, status_code=403)
+                if request.headers.get("x-doctorai-request") != "1":
+                    return JSONResponse({"detail":"Security request header missing. Hard-refresh DoctorAI (Ctrl+F5) and try again."}, status_code=403)
                 if session and not hmac.compare_digest(request.headers.get("x-doctorai-csrf", "").encode(), session["csrf"].encode()):
                     return JSONResponse({"detail":"Invalid session CSRF token."}, status_code=403)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if auth_required and not path.startswith("/assets/"):
+        if auth_required or path.startswith("/assets/"):
             response.headers["Cache-Control"] = "no-store"
         if path not in ("/docs", "/redoc", "/docs/oauth2-redirect"):
             response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
