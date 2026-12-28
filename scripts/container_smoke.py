@@ -31,6 +31,7 @@ def check_service() -> None:
     CSRF = account["csrf"]
     health = get_json("/health")
     assert health["status"] == "ok"
+    assert health["storage"] == os.environ.get("DOCTORAI_CI_STORAGE", "sqlite")
     assert health["clinical_use"] is False
     assert health["model_mode"] == "demo"
     assert health["workflow_engine"] == "langgraph"
@@ -70,7 +71,7 @@ def verify(state_file: Path) -> None:
     metrics = get_json("/v1/observability")
     assert metrics["started_at"] != state["metrics_started_at"]
     assert metrics["providers"]["attempts"] == 0
-    print("Container recreated; SQLite case and draft persisted; process metrics reset.")
+    print("Application recreated; case and draft persisted; process metrics reset.")
 
 
 if __name__ == "__main__":

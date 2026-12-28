@@ -103,3 +103,49 @@ jobs:
       - name: Clean isolated CI container and volume
         if: always()
         run: docker compose down -v --remove-orphans
+
+  recovery:
+    name: PostgreSQL backup and isolated recovery smoke test
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: doctorai-recovery-ci
+      DOCTORAI_CI_STORAGE: postgres
+      DOCTORAI_POSTGRES_PASSWORD: ci-synthetic-only-recovery-password
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Start isolated PostgreSQL-backed app
+        run: docker compose -f compose.yaml -f compose.postgres.yaml -f compose.recovery.yaml up --build -d --wait --wait-timeout 120
+      - name: Create fictional account and case
+        run: |
+          password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$password"
+          echo "DOCTORAI_CI_PASSWORD=$password" >> "$GITHUB_ENV"
+          printf '%s\n' "$password" | docker compose -f compose.yaml -f compose.postgres.yaml -f compose.recovery.yaml exec -T doctorai python -m app.accounts create ci-admin --role admin --password-stdin
+          DOCTORAI_CI_PASSWORD="$password" python3 scripts/container_smoke.py create "$RUNNER_TEMP/recovery-smoke.json"
+      - name: Verify backup and recover into a new database
+        run: |
+          dc=(docker compose -f compose.yaml -f compose.postgres.yaml -f compose.recovery.yaml)
+          "${dc[@]}" run --rm -T recovery backup
+          "${dc[@]}" run --rm -T recovery verify latest
+          "${dc[@]}" run --rm -T recovery list
+          "${dc[@]}" run --rm -T recovery prune 1
+          recovered=$("${dc[@]}" run --rm -T recovery restore latest | sed -n 's/^Restored database: //p')
+          [[ "$recovered" =~ ^doctorai_recovery_[a-f0-9]{32}$ ]]
+          echo "RECOVERED_DATABASE=$recovered" >> "$GITHUB_ENV"
+      - name: Verify recovered account, case and draft; return to original
+        run: |
+          dc=(docker compose -f compose.yaml -f compose.postgres.yaml -f compose.recovery.yaml)
+          DOCTORAI_POSTGRES_DATABASE="$RECOVERED_DATABASE" "${dc[@]}" up -d --wait doctorai
+          python3 scripts/container_smoke.py verify "$RUNNER_TEMP/recovery-smoke.json"
+          "${dc[@]}" up -d --wait doctorai
+          python3 scripts/container_smoke.py verify "$RUNNER_TEMP/recovery-smoke.json"
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.postgres.yaml -f compose.recovery.yaml logs --no-color
+      - name: Clean isolated test volumes
+        if: always()
+        run: docker compose -f compose.yaml -f compose.postgres.yaml -f compose.recovery.yaml down -v --remove-orphans

@@ -1,0 +1,26 @@
+# On-demand recovery tools. Not started by normal docker compose up.
+services:
+  recovery:
+    image: postgres:17
+    profiles: ["tools"]
+    entrypoint: ["bash", "/tools/pg_recovery.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: doctorai
+      PGDATABASE: ${DOCTORAI_POSTGRES_DATABASE:-doctorai}
+      PGPASSWORD: ${DOCTORAI_POSTGRES_PASSWORD:?Set DOCTORAI_POSTGRES_PASSWORD in your ignored .env file}
+      PGCONNECT_TIMEOUT: "5"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./scripts/pg_recovery.sh:/tools/pg_recovery.sh:ro
+      - ./backups:/backups
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

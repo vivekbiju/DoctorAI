@@ -12,3 +12,7 @@ data/
 *.db-journal
 *.db-wal
 *.db-shm
+# Private database recovery archives (contain account hashes and fictional records).
+backups/
+*.dump
+*.dump.sha256
