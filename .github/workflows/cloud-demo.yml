@@ -1,0 +1,51 @@
+name: AWS demo preparation
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/aws/**', 'app/**', 'Dockerfile', 'requirements*.txt', 'scripts/container_smoke.py', 'tests/test_cloud_demo.py', '.github/workflows/cloud-demo.yml']
+  pull_request:
+    paths: ['deploy/aws/**', 'app/**', 'Dockerfile', 'requirements*.txt', 'scripts/container_smoke.py', 'tests/test_cloud_demo.py', '.github/workflows/cloud-demo.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate infrastructure (no AWS credentials)
+        run: |
+          python -m pip install cfn-lint
+          cfn-lint -r eu-west-2 -t deploy/aws/template.json
+          python -m unittest discover -s tests -p test_cloud_demo.py -v
+          bash -n deploy/aws/start-demo.sh
+      - name: Start actual cloud-profile container locally
+        run: bash deploy/aws/start-demo.sh
+      - name: Verify isolated offline workflow
+        run: |
+          password="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$password"
+          echo "DOCTORAI_CI_PASSWORD=$password" >> "$GITHUB_ENV"
+          printf '%s\n' "$password" | docker exec -i doctorai-cloud-demo python -m app.accounts create ci-admin --role admin --password-stdin
+          test "$(docker exec doctorai-cloud-demo id -u)" = 10001
+          test "$(docker port doctorai-cloud-demo 8000/tcp)" = 127.0.0.1:8000
+          DOCTORAI_CI_PASSWORD="$password" python scripts/container_smoke.py create "$RUNNER_TEMP/cloud-smoke.json"
+      - name: Recreate and verify persisted workflow
+        run: |
+          docker rm -f doctorai-cloud-demo
+          bash deploy/aws/start-demo.sh
+          python scripts/container_smoke.py verify "$RUNNER_TEMP/cloud-smoke.json"
+      - name: Logs on failure
+        if: failure()
+        run: docker logs doctorai-cloud-demo || true
+      - name: Remove CI sandbox
+        if: always()
+        run: |
+          docker rm -f doctorai-cloud-demo || true
+          docker volume rm doctorai-cloud-demo-data || true

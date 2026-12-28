@@ -16,7 +16,7 @@
 | PostgreSQL, explicit migration and persistence | Implemented and tested |
 | Database backup, isolated restore, retention preview and Windows launcher | Implemented and tested |
 | Architecture, design decisions, evaluation guide and portfolio preview automation | Documentation added; screenshots captured from successful isolated offline preview run |
-| Nonclinical demo deployment preparation | Planned; scope, secret management, TLS, identity and monitoring review required |
+| Nonclinical demo deployment preparation | Private SSM-tunnel sandbox template and launch/test tooling prepared; live AWS validation pending |
 | Portfolio presentation and interview walkthrough | Planned |
 
 No real patient use or clinical claims. Any future clinical study or deployment requires separate qualified clinical and regulatory oversight and validation.

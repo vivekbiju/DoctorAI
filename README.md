@@ -89,6 +89,7 @@ For existing PostgreSQL/Gemini workspaces on Windows, use `doctorai-postgres.cmd
 - [Evaluation evidence and reproduction](docs/evaluation.md)
 - [Setup, administration and recovery runbook](docs/operations.md)
 - [Portfolio demo script and screenshots](docs/demo.md)
+- [AWS private-demo deployment preparation](docs/cloud-demo.md)
 - [Implementation roadmap](docs/roadmap.md)
 
 ## Repository layout
@@ -115,5 +116,5 @@ docs/                 Portfolio architecture and operations
 
 ## Limitations and next steps
 
-Local-only deployment; no clinical evaluation, external patient uploads or production security certification. Retrieval is sparse lexical ranking on a tiny synthetic corpus, not neural embeddings or medical knowledge. Live results are smoke tests, not statistically robust comparisons. Logs/metrics are bounded and process-local, PostgreSQL uses connection-per-operation and a single advisory writer lock, and backups are manual and unencrypted. Production deployment would require scoped identity/access, TLS, secret management, resource controls, security review and managed backup/monitoring. No shared clinical deployment is proposed.
+Local-only deployment verified; optional AWS private-demo infrastructure prepared, live deployment not yet verified. No clinical evaluation, external patient uploads or production security certification. Retrieval is sparse lexical ranking on a tiny synthetic corpus, not neural embeddings or medical knowledge. Live results are smoke tests, not statistically robust comparisons. Logs/metrics are bounded and process-local, PostgreSQL uses connection-per-operation and a single advisory writer lock, and backups are manual and unencrypted. Production deployment would require scoped identity/access, TLS, secret management, resource controls, security review and managed backup/monitoring. No shared clinical deployment is proposed.
 
