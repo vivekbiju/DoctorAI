@@ -15,7 +15,7 @@
 | Local observability and usage/cost monitoring | Implemented |
 | PostgreSQL, explicit migration and persistence | Implemented and tested |
 | Database backup, isolated restore, retention preview and Windows launcher | Implemented and tested |
-| Architecture, design decisions, evaluation guide and portfolio preview automation | Documentation added; screenshot capture requires a successful preview run |
+| Architecture, design decisions, evaluation guide and portfolio preview automation | Documentation added; screenshots captured from successful isolated offline preview run |
 | Nonclinical demo deployment preparation | Planned; scope, secret management, TLS, identity and monitoring review required |
 | Portfolio presentation and interview walkthrough | Planned |
 

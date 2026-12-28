@@ -22,6 +22,12 @@
 | Security | Local administrator/reviewer roles, hashed passphrases, sessions, CSRF checks, revocation and attributed audit history |
 | Data and operations | SQLite or PostgreSQL, migration, verified backup/restore, bounded API/provider metrics, Docker Compose, GitHub Actions |
 
+## Product preview
+
+![DoctorAI review workspace with an evidence-linked fictional draft](docs/screenshots/review-workspace.jpg)
+
+Captured from an isolated offline synthetic demo. [Document review and evaluation screenshots](docs/demo.md#screenshots).
+
 ## Architecture at a glance
 
 ```mermaid

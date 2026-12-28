@@ -15,7 +15,13 @@ Use only an isolated fictional demo. This is not a demonstration of a clinical s
 
 ## Screenshots
 
-The repository has an optional **Portfolio preview** GitHub Actions workflow that launches the actual local application with a fresh temporary SQLite database, deterministic selector, invented records and an ephemeral demo administrator. It has no real credentials, account history, patient records or external model calls. Download the `doctorai-portfolio-screenshots` artifact from a successful [Portfolio preview run](https://github.com/vivekbiju/DoctorAI/actions/workflows/portfolio-preview.yml). It contains the review workspace, document review and offline evaluation screenshots if the capture succeeds.
+The repository has an optional **Portfolio preview** GitHub Actions workflow that launches the actual local application with a fresh temporary SQLite database, deterministic selector, invented records and an ephemeral demo administrator. It has no real credentials, account history, patient records or external model calls. The [successful capture run](https://github.com/vivekbiju/DoctorAI/actions/runs/52203730670) produced the screenshots below. The workflow also provides a temporary downloadable artifact.
+
+- [Review workspace](screenshots/review-workspace.jpg) — fictional intake and evidence-linked draft.
+- [Document review](screenshots/document-review.jpg) — verified invented laboratory fields and source provenance.
+- [Offline evaluation](screenshots/offline-evaluation.jpg) — 50 deterministic and injected engineering checks.
+
+![Offline evaluation results on synthetic scenarios](screenshots/offline-evaluation.jpg)
 
 To generate the same shots locally, install the optional browser dependency separately from runtime dependencies:
 
