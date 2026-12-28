@@ -89,45 +89,8 @@ class LoginLimiter:
             return True
 
 
-class Accounts:
-    def __init__(self, path: Path):
-        self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with self.write() as con:
-            con.execute("""CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
-                role TEXT NOT NULL CHECK(role IN ('admin','reviewer')),
-                password_hash BLOB NOT NULL, salt BLOB NOT NULL, created_at TEXT NOT NULL,
-                active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
-            )""")
-            if "active" not in {column["name"] for column in con.execute("PRAGMA table_info(users)")}:
-                con.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))")
-            con.execute("""CREATE TABLE IF NOT EXISTS sessions (
-                token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
-            )""")
-            con.execute("""CREATE TABLE IF NOT EXISTS auth_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, occurred_at TEXT NOT NULL,
-                actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL
-            )""")
-
-    def connect(self):
-        con = sqlite3.connect(self.path, timeout=5)
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA foreign_keys=ON")
-        return con
-
-    @contextmanager
-    def write(self):
-        with closing(self.connect()) as con:
-            con.execute("BEGIN IMMEDIATE")
-            try:
-                yield con
-                con.commit()
-            except BaseException:
-                con.rollback()
-                raise
-
+class AccountRepository:
+    """Shared account operations for SQLite and PostgreSQL."""
     @staticmethod
     def event(con, actor, action, target):
         con.execute("INSERT INTO auth_events(occurred_at,actor,action,target) VALUES (?,?,?,?)",
@@ -141,13 +104,12 @@ class Accounts:
             raise AccountError("Use a 15–128 character passphrase and a valid role.")
         salt = secrets.token_bytes(16)
         digest = digest_password(password, salt)
-        try:
-            with self.write() as con:
-                con.execute("INSERT INTO users(username,role,password_hash,salt,created_at) VALUES (?,?,?,?,?)",
-                            (username, role, digest, salt, now()))
-                self.event(con, actor, "account_created", username)
-        except sqlite3.IntegrityError:
-            raise AccountError("Username is already registered.") from None
+        with self.write() as con:
+            result = con.execute("INSERT INTO users(username,role,password_hash,salt,created_at) VALUES (?,?,?,?,?) ON CONFLICT(username) DO NOTHING",
+                                 (username, role, digest, salt, now()))
+            if result.rowcount != 1:
+                raise AccountError("Username is already registered.")
+            self.event(con, actor, "account_created", username)
         return {"username": username, "role": role}
 
     def login(self, username: str, password: str, previous_token: str | None = None):
@@ -255,6 +217,46 @@ class Accounts:
             return [dict(r) for r in con.execute("SELECT id,occurred_at,actor,action,target FROM auth_events ORDER BY id DESC LIMIT 200")]
 
 
+class Accounts(AccountRepository):
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.write() as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
+                role TEXT NOT NULL CHECK(role IN ('admin','reviewer')),
+                password_hash BLOB NOT NULL, salt BLOB NOT NULL, created_at TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+            )""")
+            if "active" not in {column["name"] for column in con.execute("PRAGMA table_info(users)")}:
+                con.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))")
+            con.execute("""CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
+            )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS auth_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, occurred_at TEXT NOT NULL,
+                actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL
+            )""")
+
+    def connect(self):
+        con = sqlite3.connect(self.path, timeout=5)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys=ON")
+        return con
+
+    @contextmanager
+    def write(self):
+        with closing(self.connect()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                yield con
+                con.commit()
+            except BaseException:
+                con.rollback()
+                raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["create"])
@@ -272,7 +274,8 @@ def main():
             raise SystemExit("Passphrases do not match.")
     path = Path(os.environ.get("DOCTORAI_DB_PATH", str(Path(__file__).resolve().parent.parent / "data" / "doctorai.db")))
     try:
-        user = Accounts(path).create(args.username, password, args.role)
+        from app.database import configured_accounts
+        user = configured_accounts(path).create(args.username, password, args.role)
     except AccountError as exc:
         raise SystemExit(str(exc)) from None
     print(f"Created local {user['role']} account: {user['username']}")

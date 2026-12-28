@@ -45,89 +45,8 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-class SQLiteCaseStore:
-    def __init__(self, path: Path):
-        self.path = path
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._write() as conn:
-            version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version > 4:
-                raise RuntimeError("Database schema is newer than this application.")
-            if version == 0:
-                conn.execute("""
-                    CREATE TABLE cases (
-                        id TEXT PRIMARY KEY,
-                        fixture TEXT NOT NULL CHECK (fixture IN ('demo-intake', 'demo-report')),
-                        status TEXT NOT NULL CHECK (status IN ('pending_review','reviewed','rejected')),
-                        summary TEXT NOT NULL,
-                        created_at TEXT NOT NULL,
-                        synthetic INTEGER NOT NULL DEFAULT 1 CHECK (synthetic = 1)
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE case_events (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE RESTRICT,
-                        event_type TEXT NOT NULL CHECK (event_type IN ('created','accepted','rejected')),
-                        occurred_at TEXT NOT NULL,
-                        actor TEXT NOT NULL
-                    )
-                """)
-                conn.execute("CREATE INDEX idx_case_events_case ON case_events(case_id, id)")
-                conn.execute("CREATE INDEX idx_cases_created ON cases(created_at, id)")
-                conn.execute("PRAGMA user_version = 1")
-            if version < 2:
-                conn.execute("""
-                    CREATE TABLE case_drafts (
-                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
-                        draft_json TEXT NOT NULL
-                    )
-                """)
-                conn.execute("PRAGMA user_version = 2")
-            if version < 3:
-                conn.execute("""
-                    CREATE TABLE case_reports (
-                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
-                        source_pdf BLOB NOT NULL,
-                        report_json TEXT NOT NULL
-                    )
-                """)
-                conn.execute("PRAGMA user_version = 3")
-            if version < 4:
-                conn.execute("""
-                    CREATE TABLE case_interviews (
-                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
-                        interview_json TEXT NOT NULL
-                    )
-                """)
-                conn.execute("PRAGMA user_version = 4")
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        return conn
-
-    @contextmanager
-    def _write(self) -> Iterator[sqlite3.Connection]:
-        with closing(self._connect()) as conn:
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.commit()
-            except BaseException:
-                conn.rollback()
-                raise
-
-    @contextmanager
-    def _read(self) -> Iterator[sqlite3.Connection]:
-        with closing(self._connect()) as conn:
-            conn.execute("BEGIN")
-            try:
-                yield conn
-            finally:
-                conn.rollback()
-
+class RelationalCaseStore:
+    """Shared parameterized repository operations; subclasses supply transactions."""
     def _event(self, conn, case_id: str, event_type: EventType, actor: str) -> None:
         conn.execute(
             "INSERT INTO case_events(case_id,event_type,occurred_at,actor) VALUES (?,?,?,?)",
@@ -308,3 +227,88 @@ class SQLiteCaseStore:
             conn.execute("UPDATE case_interviews SET interview_json=? WHERE case_id=?",
                          (updated.model_dump_json(),str(case_id)))
             return updated
+
+
+class SQLiteCaseStore(RelationalCaseStore):
+    def __init__(self, path: Path):
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._write() as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > 4:
+                raise RuntimeError("Database schema is newer than this application.")
+            if version == 0:
+                conn.execute("""
+                    CREATE TABLE cases (
+                        id TEXT PRIMARY KEY,
+                        fixture TEXT NOT NULL CHECK (fixture IN ('demo-intake', 'demo-report')),
+                        status TEXT NOT NULL CHECK (status IN ('pending_review','reviewed','rejected')),
+                        summary TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        synthetic INTEGER NOT NULL DEFAULT 1 CHECK (synthetic = 1)
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE case_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE RESTRICT,
+                        event_type TEXT NOT NULL CHECK (event_type IN ('created','accepted','rejected')),
+                        occurred_at TEXT NOT NULL,
+                        actor TEXT NOT NULL
+                    )
+                """)
+                conn.execute("CREATE INDEX idx_case_events_case ON case_events(case_id, id)")
+                conn.execute("CREATE INDEX idx_cases_created ON cases(created_at, id)")
+                conn.execute("PRAGMA user_version = 1")
+            if version < 2:
+                conn.execute("""
+                    CREATE TABLE case_drafts (
+                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
+                        draft_json TEXT NOT NULL
+                    )
+                """)
+                conn.execute("PRAGMA user_version = 2")
+            if version < 3:
+                conn.execute("""
+                    CREATE TABLE case_reports (
+                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
+                        source_pdf BLOB NOT NULL,
+                        report_json TEXT NOT NULL
+                    )
+                """)
+                conn.execute("PRAGMA user_version = 3")
+            if version < 4:
+                conn.execute("""
+                    CREATE TABLE case_interviews (
+                        case_id TEXT PRIMARY KEY REFERENCES cases(id) ON DELETE RESTRICT,
+                        interview_json TEXT NOT NULL
+                    )
+                """)
+                conn.execute("PRAGMA user_version = 4")
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=5)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    @contextmanager
+    def _write(self) -> Iterator[sqlite3.Connection]:
+        with closing(self._connect()) as conn:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+
+    @contextmanager
+    def _read(self) -> Iterator[sqlite3.Connection]:
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN")
+            try:
+                yield conn
+            finally:
+                conn.rollback()
+

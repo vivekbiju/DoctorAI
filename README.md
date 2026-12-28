@@ -124,6 +124,41 @@ Sign in as an administrator and open **Observability** from the sidebar (or `/ob
 
 Telemetry is bounded, in memory, per application process and resets on container or native server restart. It is not a persistent monitoring system, distributed tracing, clinical evaluation, or production monitoring stack; account audit records and case history remain in SQLite. No new dependencies, API keys, or environment settings are needed.
 
+## Optional PostgreSQL backend (v0.15.0)
+
+SQLite remains the default. PostgreSQL stores the same fictional case, draft, report/PDF, interview, account, session and audit records via shared parameterized repository methods. The PostgreSQL schema is initialized transactionally and versioned separately. A transaction-scoped database advisory lock serializes writes to preserve the original SQLite review and credential lifecycle invariants. Reads of cases and their event histories use one repeatable-read transaction. This is deliberately a small local prototype, not a horizontally scalable production data layer: the service opens connections per operation, uses a single writer lock and has no connection pool or managed backups.
+
+The PostgreSQL Compose service has no published host port. Only containers in the local Compose network reach it. Its named volume is separate from the original SQLite volume. Both are persisted. The app connects as the local database owner; do not expose this configuration publicly.
+
+### Migrate an existing Docker workspace (recommended for existing users)
+
+1. Pull the update. Add `DOCTORAI_POSTGRES_PASSWORD` to your existing ignored `.env` with a unique random password (e.g. from a password manager, not your DoctorAI account passphrase). Keep your Gemini settings. Do not commit or share the file. A new database volume uses this password on first initialization; changing the variable alone does not rotate an existing PostgreSQL role password.
+2. Stop DoctorAI so no new SQLite writes occur. Start **only** the PostgreSQL service. The following commands use the live overlay to keep existing Gemini configuration; leave it out if you use offline Docker.
+
+```powershell
+docker compose -f compose.yaml -f compose.live.yaml stop doctorai
+docker compose -f compose.yaml -f compose.live.yaml -f compose.postgres.yaml up -d --wait postgres
+docker compose -f compose.yaml -f compose.live.yaml -f compose.postgres.yaml run --rm --no-deps --build doctorai python -m app.migrate_database --confirm-offline
+```
+
+The one-off migration reads the existing SQLite volume, creates a uniquely named private SQLite backup in that same volume, checks integrity/foreign keys, imports into an empty PostgreSQL database transactionally, compares copied rows (including binary PDFs and password hashes), and advances generated IDs. All account roles, active states and audit history are preserved. Old sessions are deliberately excluded; sign in again with your original account. The source is never modified. The import refuses a non-empty destination and does not merge or overwrite records.
+
+Only after the command reports verified counts and success, start the app with the new overlay:
+
+```powershell
+docker compose -f compose.yaml -f compose.live.yaml -f compose.postgres.yaml up --build -d --wait
+```
+
+Open your existing local port (8001 if you customized it) and check Observability or /health; storage should be `postgres`. Confirm your existing cases, account and history. For an empty/new PostgreSQL deployment, skip the migration and provision a first administrator using `docker compose -f compose.yaml -f compose.postgres.yaml exec doctorai python -m app.accounts create your-admin --role admin`.
+
+If migration fails, do not start the PostgreSQL app until resolved. To return to SQLite, stop DoctorAI with the PostgreSQL overlay then start using the former Compose command without it. The SQLite snapshot and PostgreSQL volume remain separate; any later PostgreSQL writes are not automatically synchronized back. Never run `docker compose down -v` against either workspace unless you intentionally want to delete its data. Do not delete the SQLite volume or its backup after verifying PostgreSQL. Backups contain credential hashes and must remain private.
+
+### Test and configure
+
+The CI Python job includes a dedicated ephemeral PostgreSQL service. PostgreSQL integration tests use unique test databases, covering API authentication and persistence, simultaneous review attempts, full migration and repeat-import refusal. SQLite tests still run independently. When a PostgreSQL test service is not explicitly configured the integration cases are skipped. The default application never silently falls back from PostgreSQL to SQLite on connection failure.
+
+For native use, explicitly set `DOCTORAI_DATABASE_BACKEND=postgres` and configure `DOCTORAI_POSTGRES_HOST`, `DOCTORAI_POSTGRES_PORT`, `DOCTORAI_POSTGRES_DATABASE`, `DOCTORAI_POSTGRES_USER` and `DOCTORAI_POSTGRES_PASSWORD` in the ignored local environment. The same selection also applies to the account CLI. Existing native SQLite launchers otherwise continue to use SQLite.
+
 ## Local storage (v0.3.0)
 
 SQLite is included with Python, so no database installation is needed. Tables:

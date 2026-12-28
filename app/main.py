@@ -13,11 +13,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from app.accounts import Accounts, AccountError, Login, CreateAccount, ChangePassword, ResetPassword, AccountStatus, LoginLimiter, COOKIE, SESSION_SECONDS
+from app.accounts import AccountError, Login, CreateAccount, ChangePassword, ResetPassword, AccountStatus, LoginLimiter, COOKIE, SESSION_SECONDS
 from fastapi.staticfiles import StaticFiles
 
 from app.models import Case, CreateCase, Review, Status, Fixture
-from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore, SQLiteCaseStore
+from app.store import CaseAlreadyReviewed, CaseNotFound, CaseStore
+from app.database import configured_repositories
+from app.postgres import PostgresConfig
 from app.workflow import Draft, Workflow, WorkflowError, ProviderError, configured_workflow, configured_selectors
 from app.benchmark import BenchmarkRequest, comparison, PRICING_AS_OF
 from app.observability import Metrics, ObservedSelector
@@ -30,23 +32,27 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "doctorai.db"
 
 
-def create_app(database_path: Path | None = None, workflow: Workflow | None = None, *, auth_required: bool = True) -> FastAPI:
+def create_app(database_path: Path | None = None, workflow: Workflow | None = None, *, auth_required: bool = True, postgres_config: PostgresConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         path = database_path if database_path is not None else Path(os.environ.get("DOCTORAI_DB_PATH", str(DEFAULT_DB)))
-        application.state.store = SQLiteCaseStore(path)
+        if database_path is not None and postgres_config is not None:
+            raise RuntimeError("Choose only one explicit database backend.")
+        backend, store, accounts = configured_repositories(path, explicit_sqlite=database_path is not None, postgres_config=postgres_config)
+        application.state.store = store
+        application.state.storage = backend
+        application.state.accounts = accounts
         active = workflow if workflow is not None else configured_workflow()
         application.state.metrics = Metrics()
         application.state.workflow = (Workflow(ObservedSelector(active.selector, application.state.metrics, "draft"), active.engine)
                                       if active.selector.mode in ("openai", "gemini") else active)
         application.state.benchmark_lock = Lock()
-        application.state.accounts = Accounts(path)
         application.state.login_limiter = LoginLimiter()
         yield
 
     application = FastAPI(
         title="DoctorAI Research Prototype",
-        version="0.14.0",
+        version="0.15.0",
         description="Fictional fixtures only. No medical advice or real clinical use.",
         lifespan=lifespan,
     )
@@ -211,13 +217,13 @@ def create_app(database_path: Path | None = None, workflow: Workflow | None = No
         metrics = request.app.state.metrics.snapshot()
         active = request.app.state.workflow
         return {**metrics, "system": {"status": "ok", "version": application.version,
-                    "storage": "sqlite", "workflow_engine": active.engine, "model_mode": active.selector.mode,
+                    "storage": request.app.state.storage, "workflow_engine": active.engine, "model_mode": active.selector.mode,
                     "synthetic_only": True}}
 
     @application.get("/health")
     def health(request: Request):
         active = request.app.state.workflow
-        return {"status": "ok", "mode": "synthetic-only", "clinical_use": False, "storage": "sqlite",
+        return {"status": "ok", "mode": "synthetic-only", "clinical_use": False, "storage": request.app.state.storage,
                 "model_mode": active.selector.mode, "model_name": active.selector.name, "workflow_engine": active.engine}
 
     @application.get("/v1/benchmark/config")

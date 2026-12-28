@@ -18,7 +18,21 @@ jobs:
     name: Python tests and offline evaluation
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-synthetic-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
     env:
+      DOCTORAI_TEST_POSTGRES: "1"
+      DOCTORAI_TEST_POSTGRES_PASSWORD: ci-synthetic-only-password
       DOCTORAI_MODEL_MODE: demo
       DOCTORAI_WORKFLOW_ENGINE: python
       DOCTORAI_ENABLE_BENCHMARK: "0"
