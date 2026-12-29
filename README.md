@@ -1,6 +1,7 @@
 # DoctorAI — synthetic workflow research prototype
 
 [![DoctorAI CI](https://github.com/vivekbiju/DoctorAI/actions/workflows/ci.yml/badge.svg)](https://github.com/vivekbiju/DoctorAI/actions/workflows/ci.yml)
+[![AWS demo CI](https://github.com/vivekbiju/DoctorAI/actions/workflows/cloud-demo.yml/badge.svg)](https://github.com/vivekbiju/DoctorAI/actions/workflows/cloud-demo.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688)
 ![LangGraph](https://img.shields.io/badge/LangGraph-orchestration-225A50)
@@ -20,7 +21,8 @@
 | Document intelligence | Generated synthetic PDFs, PyMuPDF extraction, source SHA-256, exact page/row provenance and simulated field verification |
 | Model evaluation | Offline deterministic/injected suite, opt-in live comparison, latency, tokens, cost estimates and JSON/gate/fixture-match coverage |
 | Security | Local administrator/reviewer roles, hashed passphrases, sessions, CSRF checks, revocation and attributed audit history |
-| Data and operations | SQLite or PostgreSQL, migration, verified backup/restore, bounded API/provider metrics, Docker Compose, GitHub Actions |
+| Data and operations | SQLite or PostgreSQL, migration, verified backup/restore, bounded API/provider metrics, Docker Compose, GitHub Actions | 
+| Cloud deployment | CloudFormation, Amazon EC2, encrypted EBS, IAM instance profile and authenticated Systems Manager port forwarding; verified private offline demonstration |
 
 ## Product preview
 
@@ -60,12 +62,18 @@ The selector returns only allowed evidence IDs. Facts, missing information and f
 | --- | --- | --- |
 | Offline evaluation | **50/50 scenarios passed** | 30 valid workflows + 20 controlled rejection checks; zero live calls |
 | Retrieval smoke test | **12/12 top-1 matches** | Hand-written queries over six invented documents |
-| Automated test suite | **76 passed, 4 skipped** in the local dependency-limited environment | Includes API, authorization, workflow, migration and recovery safeguards; skipped PostgreSQL integration/LangGraph tests run in CI |
+| Automated test suite | **80 passed, 4 skipped** in the local dependency-limited environment | Includes API, authorization, workflow, migration and recovery safeguards; skipped PostgreSQL integration/LangGraph tests run in CI |
 | GitHub Actions | **All three jobs passed** in [v0.16.0 run](https://github.com/vivekbiju/DoctorAI/actions/runs/52201750437) | Python/real PostgreSQL tests, Docker persistence, real PostgreSQL backup and isolated recovery |
+| AWS private demo | **50/50 offline checks; 51 sampled API requests, 11.4 ms mean, 25 ms p95, zero HTTP errors** | User-observed cloud smoke session on 29 Dec 2026; server-side headers-ready latency, not a load test or full client latency |
+| AWS deployment CI | **Passed** in [cloud-demo run](https://github.com/vivekbiju/DoctorAI/actions/runs/52369493590) | Infrastructure lint, isolated Docker workflow and persisted data after recreation |
 | Live Gemini smoke run | 6/6 JSON shape, independent gate and expected-fixture checks; mean 1,619.3 ms | User-observed quick check of two synthetic fixtures × three repeats; not a clinical or generalisation result |
 | OpenAI | Adapter and mock transport tested | Successful live inference is not verified; requires API access/credits |
 
 Live Gemini smoke telemetry: 864 reported input tokens, 154 reported output tokens, estimated USD 0.000644 for six attempts using the app's historical pricing snapshot (not an invoice). This is a small local observation, not a replicated benchmark; no provider ranking is claimed. Details, reproducible commands and interpretation: [evaluation](docs/evaluation.md).
+
+## Verified AWS private demo
+
+The prototype was deployed and tested in AWS London (`eu-west-2`) using the CloudFormation template, an EC2 instance and authenticated Systems Manager port forwarding. The deployed application used SQLite, LangGraph and the deterministic selector, with no provider credentials or public inbound access. The 29 December 2026 walkthrough confirmed an authenticated dashboard, offline evaluation and application metrics. See [deployment and cleanup guide](docs/cloud-demo.md). The instance is intended for short demos; availability is not guaranteed and cloud resources can consume credits even when the app is unused.
 
 ## Run the demo (without API credits)
 
@@ -89,7 +97,7 @@ For existing PostgreSQL/Gemini workspaces on Windows, use `doctorai-postgres.cmd
 - [Evaluation evidence and reproduction](docs/evaluation.md)
 - [Setup, administration and recovery runbook](docs/operations.md)
 - [Portfolio demo script and screenshots](docs/demo.md)
-- [AWS private-demo deployment preparation](docs/cloud-demo.md)
+- [AWS private-demo deployment and cleanup](docs/cloud-demo.md)
 - [Implementation roadmap](docs/roadmap.md)
 
 ## Repository layout
@@ -109,6 +117,7 @@ app/benchmark.py      Bounded live provider evaluation
 app/observability.py  Process-local metrics and redacted events
 app/web/              Browser interface
 scripts/              Container smoke, backup/recovery and demo tooling
+deploy/aws/           CloudFormation template and private demo tooling
 tests/                Unit, integration and safeguard tests
 docs/                 Portfolio architecture and operations
 .github/workflows/    Continuous integration and demo preview
@@ -116,5 +125,5 @@ docs/                 Portfolio architecture and operations
 
 ## Limitations and next steps
 
-Local-only deployment verified; optional AWS private-demo infrastructure prepared, live deployment not yet verified. No clinical evaluation, external patient uploads or production security certification. Retrieval is sparse lexical ranking on a tiny synthetic corpus, not neural embeddings or medical knowledge. Live results are smoke tests, not statistically robust comparisons. Logs/metrics are bounded and process-local, PostgreSQL uses connection-per-operation and a single advisory writer lock, and backups are manual and unencrypted. Production deployment would require scoped identity/access, TLS, secret management, resource controls, security review and managed backup/monitoring. No shared clinical deployment is proposed.
+Local deployment and a single private AWS smoke session verified; not a public or production service. No clinical evaluation, external patient uploads or production security certification. Retrieval is sparse lexical ranking on a tiny synthetic corpus, not neural embeddings or medical knowledge. Live results are smoke tests, not statistically robust comparisons. Logs/metrics are bounded and process-local, PostgreSQL uses connection-per-operation and a single advisory writer lock, and backups are manual and unencrypted. Production deployment would require scoped identity/access, TLS, secret management, resource controls, security review and managed backup/monitoring. No shared clinical deployment is proposed.
 

@@ -24,6 +24,10 @@ The retrieval smoke test matched **12/12** manually authored queries to their ex
 
 These results were reproduced for this repository in an offline environment on 28 December 2026. The local suite ran 80 tests: 76 passed and 4 skipped due to unavailable PostgreSQL server and optional LangGraph. [GitHub Actions v0.16.0 run](https://github.com/vivekbiju/DoctorAI/actions/runs/52201750437) completed successfully on three jobs, including PostgreSQL integration and isolated recovery. CI status is linked dynamically in the README.
 
+## Private AWS smoke observation
+
+On 29 December 2026, the user verified the private AWS EC2 deployment in London with SQLite, LangGraph and deterministic selector (v0.16.0). The dashboard displayed **50/50 scenarios passed** (30 valid workflows, 8 evidence gate, 6 JSON schema, 6 input gate), with zero live provider calls. The earlier observability snapshot contained 51 API requests, mean headers-ready latency 11.4 ms, p95 25 ms, zero 4xx and zero 5xx. These are user-observed process-local API metrics on a small interactive session; health probes and monitoring polling are excluded. They are neither client-side end-to-end latency nor a load benchmark or clinical evaluation. The cloud preparation CI also passed, separately verifying offline Docker behavior on a runner. See [cloud deployment guide](cloud-demo.md).
+
 ## Live Gemini smoke observation
 
 Observed in the local DoctorAI comparison dashboard, 27 December 2026, using a quick check of two fictional fixtures (three repeats, one provider). These are the user's recorded values, not a new live run or a portable performance guarantee.

@@ -1,8 +1,8 @@
-# AWS deployment preparation — private synthetic portfolio demo
+# AWS deployment — private synthetic portfolio demo
 
 [Back to README](../README.md)
 
-**Status:** infrastructure template, launcher and local CI smoke workflow prepared. No AWS resources provisioned or live cloud deployment verified yet. This is an ephemeral, single-operator research demo: no real patient information, no public medical service, no production claims.
+**Status:** private AWS smoke deployment verified on 29 December 2026 using the stack, Docker build, authenticated SSM tunnel and offline synthetic evaluation. The cloud preparation CI also passed. This is an ephemeral, single-operator research demo: no real patient information, no public medical service, no production claims.
 
 ## Architecture and scope
 
@@ -29,17 +29,19 @@ The container uses the existing image and application authentication, explicit o
 - Set a small personal budget and email alerts in [AWS Billing and Cost Management](https://console.aws.amazon.com/cost-management/). Alerts are delayed notifications, not a hard spending cap. Plan one short demo session, then delete the stack.
 - Do not copy the local database, .env, backups, credentials or real patient material to AWS.
 
-In the Windows project directory (PowerShell), after authenticating the AWS CLI with your authorized identity:
+In the Windows project directory (PowerShell), authenticate the CLI with your authorized identity. With AWS's project-based sign-up experience, choose the intended project via Builder ID and confirm the account ID privately against AWS Settings → Project → Additional info. The verified demo used a temporary assumed-role session, not the root user or permanent access keys. If Chrome has your project session but CLI opens another browser, copy the local sign-in URL to Chrome without sharing it. Keep the named profile separate from other AWS accounts.
 
 ```powershell
 git pull origin main
 aws --version
 session-manager-plugin
+aws login --profile doctorai-project --region eu-west-2
+$env:AWS_PROFILE = 'doctorai-project'
 aws sts get-caller-identity
 aws cloudformation validate-template --region eu-west-2 --template-body file://deploy/aws/template.json
 ```
 
-The last command checks template structure, not actual deployability or cost. The account identifier need not be shared.
+The last command checks template structure, not actual deployability or cost. The account identifier need not be shared. Keep the same verified profile for every command in this guide (set AWS_PROFILE again in a new terminal, or explicitly append --profile doctorai-project).
 
 ## 2. Create the sandbox (billable; only after approval)
 
@@ -104,7 +106,23 @@ Keep the terminal open. Open **http://127.0.0.1:8002** in a separate browser pro
 
 ## 5. Stop or destroy
 
-Ctrl+C stops only the tunnel, not the instance. For a short break you can stop the EC2 instance, but its disk still incurs storage costs. The Docker container restarts on instance boot unless explicitly stopped. To end the demo and remove its resources, first close the tunnel. **Stack deletion terminates EC2 and deletes the encrypted root disk and all synthetic demo accounts/data on it. It does not touch your Windows project.** Do not store anything you need there.
+Ctrl+C stops only the tunnel, not the instance. For a short break you can stop the EC2 instance, but its disk still incurs storage costs.
+
+From Windows PowerShell, after confirming the account profile and retrieving the instance ID using section 2:
+
+```powershell
+aws ec2 stop-instances --region eu-west-2 --instance-ids $instance
+aws ec2 wait instance-stopped --region eu-west-2 --instance-ids $instance
+```
+
+To resume a later demonstration:
+
+```powershell
+aws ec2 start-instances --region eu-west-2 --instance-ids $instance
+aws ec2 wait instance-running --region eu-west-2 --instance-ids $instance
+```
+
+Wait for SSM Online and verify container health before reconnecting the tunnel. Restart/persistence across actual EC2 stop/start is not yet independently verified. The Docker container restarts on instance boot unless explicitly stopped. To end the demo and remove its resources, first close the tunnel. **Stack deletion terminates EC2 and deletes the encrypted root disk and all synthetic demo accounts/data on it. It does not touch your Windows project.** Do not store anything you need there.
 
 ```powershell
 aws cloudformation delete-stack --region eu-west-2 --stack-name doctorai-demo
@@ -115,7 +133,11 @@ Confirm stack status in CloudFormation, check that EC2 instance and volume are g
 
 ## Verification and future work
 
-`AWS demo preparation` GitHub Actions runs static infrastructure checks and the actual Docker launch script, exercises the authenticated offline workflow, and recreates the container to verify volume persistence. This uses GitHub runners, not AWS. The first live cloud run still needs to pass the checklist above.
+`AWS demo preparation` GitHub Actions runs static infrastructure checks and the actual Docker launch script, exercises the authenticated offline workflow, and recreates the container to verify volume persistence. This uses GitHub runners, not AWS. [The first cloud-demo CI run passed](https://github.com/vivekbiju/DoctorAI/actions/runs/52369493590). The [standard CI run also passed](https://github.com/vivekbiju/DoctorAI/actions/runs/52369493899).
+
+### Observed live infrastructure smoke session (29 December 2026)
+
+User-observed terminal and browser screenshots confirmed CloudFormation stack success, managed-instance status Online, healthy Docker container, authenticated demo dashboard, and 50/50 controlled offline evaluation checks (30 valid, 8 evidence gate, 6 JSON schema, 6 input gate; zero live provider calls). At 00:59 local time, an in-memory metrics snapshot recorded 51 sampled API requests, 11.4 ms mean and 25 ms p95 headers-ready latency, with zero 4xx and zero 5xx responses. Snapshot uptime was 8m 26s. This is a single small, sequential interactive sample, not a load test, a network round-trip measurement, or clinical accuracy. Cloud PostgreSQL, live model inference, external monitoring, public HTTPS, EC2 stop/start recovery and final AWS charges were not demonstrated. No credentials or account identifiers are published.
 
 A future shared demo would require an independent environment, scoped end-user IAM, HTTPS termination and secure cookies with explicitly configured trusted hosts/origins/proxy trust, managed secrets, egress and abuse controls, external monitoring, automated patching and tested recovery. A public clinical deployment is out of scope. Do not loosen these controls just to publish a URL.
 

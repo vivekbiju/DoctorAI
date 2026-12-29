@@ -16,7 +16,7 @@
 | PostgreSQL, explicit migration and persistence | Implemented and tested |
 | Database backup, isolated restore, retention preview and Windows launcher | Implemented and tested |
 | Architecture, design decisions, evaluation guide and portfolio preview automation | Documentation added; screenshots captured from successful isolated offline preview run |
-| Nonclinical demo deployment preparation | Private SSM-tunnel sandbox template and launch/test tooling prepared; live AWS validation pending |
+| Nonclinical private AWS demo | CloudFormation, EC2, Docker and SSM tunnel verified on 29 Dec 2026; 50/50 offline checks, 51 sampled requests with no HTTP errors |
 | Portfolio presentation and interview walkthrough | Planned |
 
 No real patient use or clinical claims. Any future clinical study or deployment requires separate qualified clinical and regulatory oversight and validation.
